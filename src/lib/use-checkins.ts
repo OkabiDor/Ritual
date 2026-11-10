@@ -63,5 +63,9 @@ export function useCheckins() {
     answer,
     later: () => setPrompt(null),
     askNow: (habit: Habit) => setPrompt({ habit, key: dateKey(new Date()) }),
+    /** Log an update for any day (YYYY-MM-DD). */
+    addUpdate: (habit: Habit, day: string, value: string) =>
+      setEntries((e) => [...e, { id: uid(), habitId: habit.id, dueKey: day, answer: value, done: meetsGoal(habit, value), at: Date.now() }]),
+    removeUpdate: (entryId: string) => setEntries((e) => e.filter((x) => x.id !== entryId)),
   };
 }

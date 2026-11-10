@@ -2,8 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import {
   type AnswerType, type Entry, type Goal, type Habit,
-  dueOccurrence, load, saveEntries, saveHabits, streak, dateKey, meetsGoal, goalLabel,
+  dueOccurrence, load, saveEntries, saveHabits, streak, dateKey, dayResult, meetsGoal, goalLabel, weekProgress,
 } from "@/lib/habits";
+import { LogDialog } from "@/components/LogDialog";
+import { WeekBar, useNow } from "@/components/WeekBar";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -26,6 +28,7 @@ function Index() {
   const [ready, setReady] = useState(false);
   const [prompt, setPrompt] = useState<{ habit: Habit; key: string } | null>(null);
   const [perm, setPerm] = useState<string>("default");
+  const [logging, setLogging] = useState<{ habit: Habit; day: string } | null>(null);
   const notified = useRef(new Set<string>());
 
   useEffect(() => {
@@ -106,11 +109,20 @@ function Index() {
             onToggle={() => setHabits((x) => x.map((y) => y.id === h.id ? { ...y, active: !y.active } : y))}
             onDelete={() => { setHabits((x) => x.filter((y) => y.id !== h.id)); setEntries((e) => e.filter((y) => y.habitId !== h.id)); }}
             onAskNow={() => setPrompt({ habit: h, key: dateKey(new Date()) })}
+            onUpdate={(day) => setLogging({ habit: h, day })}
           />
         ))}
       </section>
 
       {prompt && <PromptModal habit={prompt.habit} onAnswer={answer} onLater={() => setPrompt(null)} />}
+      {logging && !prompt && (
+        <LogDialog
+          habit={logging.habit} entries={entries} initialDay={logging.day}
+          onAdd={(day, value) => setEntries((e) => [...e, { id: uid(), habitId: logging.habit.id, dueKey: day, answer: value, done: meetsGoal(logging.habit, value), at: Date.now() }])}
+          onDelete={(id) => setEntries((e) => e.filter((x) => x.id !== id))}
+          onClose={() => setLogging(null)}
+        />
+      )}
     </main>
   );
 }
@@ -289,16 +301,14 @@ function NewHabit({ onAdd }: { onAdd: (h: Habit) => void }) {
   );
 }
 
-function HabitRow({ habit, entries, onToggle, onDelete, onAskNow }: {
-  habit: Habit; entries: Entry[]; onToggle: () => void; onDelete: () => void; onAskNow: () => void;
+function HabitRow({ habit, entries, onToggle, onDelete, onAskNow, onUpdate }: {
+  habit: Habit; entries: Entry[]; onToggle: () => void; onDelete: () => void; onAskNow: () => void; onUpdate: (day: string) => void;
 }) {
-  const mine = entries.filter((e) => e.habitId === habit.id).sort((a, b) => b.at - a.at);
-  const total = mine.length;
-  const done = mine.filter((e) => e.done).length;
-  const last14 = Array.from({ length: 14 }, (_, i) => {
-    const d = new Date(); d.setDate(d.getDate() - (13 - i)); const k = dateKey(d);
-    return mine.find((e) => e.dueKey === k);
-  });
+  const now = useNow();
+  const week = weekProgress(habit, entries, now);
+  // One result per day: number answers add up over the day, others use the latest answer.
+  const days = [...new Set(entries.filter((e) => e.habitId === habit.id).map((e) => e.dueKey))].sort().reverse();
+  const results = days.map((k) => ({ key: k, r: dayResult(habit, entries, k)! }));
   return (
     <article className={`rounded border border-border bg-card p-5 ${habit.active ? "" : "opacity-50"}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -310,21 +320,18 @@ function HabitRow({ habit, entries, onToggle, onDelete, onAskNow }: {
           </p>
         </div>
         <div className="text-right">
-          <p className="font-mono text-2xl text-accent">{streak(habit, entries, new Date())}</p>
-          <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">streak · {done}/{total}</p>
+          <p className="font-mono text-2xl text-accent" title="Done this week / scheduled this week">{week.done}/{week.scheduled}</p>
+          <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">this week · streak {streak(habit, entries, now)}</p>
         </div>
       </div>
-      <div className="mt-4 flex gap-1">
-        {last14.map((e, i) => (
-          <div key={i} title={e?.answer} className={`h-5 flex-1 rounded-sm ${e ? (e.done ? "bg-primary" : "bg-destructive/60") : "bg-muted"}`} />
-        ))}
-      </div>
-      {mine.length > 0 && (
+      <WeekBar habit={habit} week={week} onOpenDay={onUpdate} className="mt-4" />
+      {results.length > 0 && (
         <p className="mt-3 font-mono text-xs text-muted-foreground">
-          Recent: {mine.slice(0, 5).map((e) => `${e.dueKey.slice(5)} → ${e.answer}`).join("  ·  ")}
+          Recent: {results.slice(0, 5).map((x) => `${x.key.slice(5)} → ${x.r.value}`).join("  ·  ")}
         </p>
       )}
       <div className="mt-4 flex gap-4 font-mono text-xs uppercase tracking-wider">
+        <button onClick={() => onUpdate(dateKey(new Date()))} className="text-primary underline-offset-4 hover:underline">Update</button>
         <button onClick={onAskNow} className="text-primary underline-offset-4 hover:underline">Ask now</button>
         <button onClick={onToggle} className="text-muted-foreground hover:underline">{habit.active ? "Pause" : "Resume"}</button>
         <button onClick={onDelete} className="text-destructive hover:underline">Delete</button>

@@ -68,8 +68,32 @@ export function dueOccurrence(habit: Habit, now: Date, entries: Entry[]): string
   return key;
 }
 
+export interface DayResult {
+  value: string; // number habits: the day total; others: the latest answer
+  done: boolean; // whether that value meets the goal
+  updates: Entry[]; // every update logged for that day, oldest first
+}
+
+/**
+ * Combines all updates a habit got on one day. Number answers add up
+ * (10 pages now + 10 later = 20); Yes/No and text use the latest answer.
+ */
+export function dayResult(habit: Habit, entries: Entry[], key: string): DayResult | undefined {
+  const updates = entries.filter((e) => e.habitId === habit.id && e.dueKey === key).sort((a, b) => a.at - b.at);
+  if (updates.length === 0) return undefined;
+  let value: string;
+  if (habit.answerType === "number") {
+    const total = updates.reduce((sum, e) => sum + (Number.isFinite(Number(e.answer)) ? Number(e.answer) : 0), 0);
+    value = String(Math.round(total * 1000) / 1000);
+  } else {
+    value = updates[updates.length - 1]!.answer;
+  }
+  return { value, done: meetsGoal(habit, value), updates };
+}
+
 export function streak(habit: Habit, entries: Entry[], today: Date): number {
-  const done = new Set(entries.filter((e) => e.habitId === habit.id && e.done).map((e) => e.dueKey));
+  const keys = new Set(entries.filter((e) => e.habitId === habit.id).map((e) => e.dueKey));
+  const done = new Set([...keys].filter((k) => dayResult(habit, entries, k)?.done));
   let count = 0;
   const d = new Date(today);
   for (let i = 0; i < 366; i++) {
@@ -89,7 +113,7 @@ export interface WeekDay {
   scheduled: boolean;
   isToday: boolean;
   isFuture: boolean;
-  entry: Entry | undefined;
+  result: DayResult | undefined;
 }
 
 /** The current week (Sunday to Saturday) for one habit, plus how many scheduled days were done. */
@@ -104,15 +128,15 @@ export function weekProgress(habit: Habit, entries: Entry[], now: Date) {
     const d = new Date(start);
     d.setDate(start.getDate() + i);
     const key = dateKey(d);
-    const entry = mine.find((e) => e.dueKey === key);
+    const result = dayResult(habit, mine, key);
     const scheduled = habit.days.length === 0
       ? key === (mine[0]?.dueKey ?? createdKey)
       : habit.days.includes(i) && key >= createdKey;
-    return { key, day: i, scheduled: scheduled || !!entry, isToday: key === todayKey, isFuture: key > todayKey, entry };
+    return { key, day: i, scheduled: scheduled || !!result, isToday: key === todayKey, isFuture: key > todayKey, result };
   });
   return {
     days,
-    done: days.filter((d) => d.entry?.done).length,
+    done: days.filter((d) => d.result?.done).length,
     scheduled: days.filter((d) => d.scheduled).length,
   };
 }

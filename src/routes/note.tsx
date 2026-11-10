@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { type Habit, type WeekDay, goalLabel, weekProgress } from "@/lib/habits";
+import { useState } from "react";
+import { type Habit, dateKey, goalLabel, weekProgress } from "@/lib/habits";
 import { useCheckins } from "@/lib/use-checkins";
+import { LogDialog } from "@/components/LogDialog";
+import { WeekBar, useNow } from "@/components/WeekBar";
 
 export const Route = createFileRoute("/note")({
   head: () => ({
@@ -15,15 +17,10 @@ export const Route = createFileRoute("/note")({
   component: Note,
 });
 
-const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
-
 function Note() {
-  const { habits, entries, ready, prompt, answer, later } = useCheckins();
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60000);
-    return () => clearInterval(t);
-  }, []);
+  const { habits, entries, ready, prompt, answer, later, addUpdate, removeUpdate } = useCheckins();
+  const [logging, setLogging] = useState<{ habit: Habit; day: string } | null>(null);
+  const now = useNow();
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-6 font-serif">
@@ -37,42 +34,38 @@ function Note() {
 
       <section className="mt-3 space-y-2">
         {ready && habits.length === 0 && <p className="text-muted-foreground italic">Nothing scheduled yet.</p>}
-        {habits.map((h) => <HabitCard key={h.id} habit={h} week={weekProgress(h, entries, now)} />)}
+        {habits.map((h) => (
+          <HabitCard key={h.id} habit={h} week={weekProgress(h, entries, now)} onOpen={(day) => setLogging({ habit: h, day })} />
+        ))}
       </section>
 
       {prompt && <PromptModal habit={prompt} onAnswer={answer} onLater={later} />}
+      {logging && !prompt && (
+        <LogDialog
+          habit={logging.habit} entries={entries} initialDay={logging.day}
+          onAdd={(day, value) => addUpdate(logging.habit, day, value)}
+          onDelete={removeUpdate}
+          onClose={() => setLogging(null)}
+        />
+      )}
     </main>
   );
 }
 
-function HabitCard({ habit, week }: { habit: Habit; week: ReturnType<typeof weekProgress> }) {
+function HabitCard({ habit, week, onOpen }: { habit: Habit; week: ReturnType<typeof weekProgress>; onOpen: (day: string) => void }) {
   return (
     <article className={`rounded border border-border bg-card px-5 py-3 ${habit.active ? "" : "opacity-50"}`}>
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="min-w-0 truncate text-lg" title={habit.question}>{habit.question}</p>
-        <p className="shrink-0 font-mono text-lg text-accent" title="Done this week / scheduled this week">
+      <button
+        type="button" onClick={() => onOpen(dateKey(new Date()))} title="Update today"
+        className="flex w-full items-baseline justify-between gap-3 text-left hover:opacity-70"
+      >
+        <span className="min-w-0 truncate text-lg">{habit.question}</span>
+        <span className="shrink-0 font-mono text-lg text-accent" title="Done this week / scheduled this week">
           {week.done}/{week.scheduled}
-        </p>
-      </div>
-      <div className="mt-2 grid grid-cols-7 gap-1">
-        {week.days.map((d) => <DayCell key={d.key} d={d} />)}
-      </div>
+        </span>
+      </button>
+      <WeekBar habit={habit} week={week} onOpenDay={onOpen} className="mt-2" />
     </article>
-  );
-}
-
-function DayCell({ d }: { d: WeekDay }) {
-  const fill = d.entry
-    ? d.entry.done ? "bg-primary" : "bg-destructive/60"
-    : d.scheduled
-      ? d.isFuture || d.isToday ? "border border-dashed border-input" : "bg-muted"
-      : "bg-transparent";
-  const tip = `${d.key}${d.entry ? ` → ${d.entry.answer}` : d.scheduled ? (d.isFuture || d.isToday ? " · upcoming" : " · no answer") : " · not scheduled"}`;
-  return (
-    <div className="flex flex-col items-center gap-0.5" title={tip}>
-      <div className={`h-3 w-full rounded-sm ${fill}`} />
-      <span className={`font-mono text-[10px] leading-none ${d.isToday ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{DAYS[d.day]}</span>
-    </div>
   );
 }
 

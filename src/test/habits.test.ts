@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dueOccurrence, meetsGoal, goalLabel, weekProgress, type Habit } from "@/lib/habits";
+import { dueOccurrence, meetsGoal, goalLabel, weekProgress, dayResult, streak, type Habit } from "@/lib/habits";
 
 const base: Habit = {
   id: "a", question: "Pages?", time: "08:00", days: [0, 1, 2, 3, 4, 5, 6],
@@ -73,5 +73,37 @@ describe("weekProgress", () => {
     const now = new Date(2026, 10, 11, 12, 0);
     const w = weekProgress({ ...h, createdAt: new Date(2026, 10, 10).getTime() }, [], now);
     expect(w.scheduled).toBe(2); // Wed + Fri, not Mon
+  });
+});
+
+describe("dayResult (several updates in one day)", () => {
+  const pages: Habit = { ...base, goal: { kind: "number", target: 20, direction: "atLeast" } };
+  const e = (id: string, dueKey: string, answer: string, at: number) => ({ id, habitId: "a", dueKey, answer, done: false, at });
+
+  it("adds up number updates: 10 now + 10 later meets a goal of at least 20", () => {
+    const one = [e("1", "2026-11-10", "10", 1)];
+    expect(dayResult(pages, one, "2026-11-10")).toMatchObject({ value: "10", done: false });
+    const two = [...one, e("2", "2026-11-10", "10", 2)];
+    expect(dayResult(pages, two, "2026-11-10")).toMatchObject({ value: "20", done: true });
+  });
+  it("only counts updates for that day", () => {
+    const list = [e("1", "2026-11-09", "15", 1), e("2", "2026-11-10", "5", 2)];
+    expect(dayResult(pages, list, "2026-11-09")!.value).toBe("15");
+    expect(dayResult(pages, list, "2026-11-11")).toBeUndefined();
+  });
+  it("Yes/No uses the latest answer of the day", () => {
+    const yn: Habit = { ...base, answerType: "yesno", goal: { kind: "yesno", want: true } };
+    const list = [e("1", "2026-11-10", "No", 1), e("2", "2026-11-10", "Yes", 2)];
+    expect(dayResult(yn, list, "2026-11-10")).toMatchObject({ value: "Yes", done: true });
+  });
+  it("progress and streak follow the day totals, including a day edited later", () => {
+    const now = new Date(2026, 10, 10, 12, 0); // Tue
+    const list = [
+      e("1", "2026-11-09", "12", 1), // Mon: 12 ...
+      e("2", "2026-11-09", "8", 9), //  ... plus 8 added afterwards = 20
+      e("3", "2026-11-10", "25", 3), // Tue: 25
+    ];
+    expect(weekProgress(pages, list, now).done).toBe(2);
+    expect(streak(pages, list, now)).toBe(2);
   });
 });
