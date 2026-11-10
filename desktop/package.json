@@ -1,0 +1,13 @@
+{
+  "name": "ritual-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Runs Ritual as a desktop app that keeps sending check-in notifications from the system tray after its window is closed.",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "33.2.1"
+  }
+}

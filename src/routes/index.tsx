@@ -7,6 +7,7 @@ import {
 import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
 import { DailyQuote } from "@/components/DailyQuote";
+import { showApp } from "@/lib/desktop";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -55,7 +56,7 @@ function Index() {
           if (!notified.current.has(tag) && "Notification" in window && Notification.permission === "granted") {
             notified.current.add(tag);
             const n = new Notification("Ritual check-in", { body: h.question, tag, requireInteraction: true });
-            n.onclick = () => { window.focus(); n.close(); };
+            n.onclick = () => { showApp(); n.close(); };
           }
           document.title = "● " + h.question;
           return;
@@ -92,7 +93,10 @@ function Index() {
 
       {perm !== "granted" && (
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded border border-accent bg-card p-4">
-          <p className="text-sm">Allow notifications so check-ins reach you even when this window is behind others.</p>
+          <p className="text-sm">
+            Allow notifications so check-ins reach you while this page is open. To keep getting them after
+            closing it, use the Ritual desktop app, which stays in the system tray.
+          </p>
           <button
             className="rounded bg-accent px-4 py-2 font-mono text-xs uppercase tracking-wider text-accent-foreground"
             onClick={async () => setPerm(await Notification.requestPermission())}

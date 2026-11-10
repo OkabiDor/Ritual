@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type Entry, type Habit, dateKey, dueOccurrence, load, meetsGoal, saveEntries } from "@/lib/habits";
+import { showApp } from "@/lib/desktop";
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -35,7 +36,7 @@ export function useCheckins() {
           if (!notified.current.has(tag) && "Notification" in window && Notification.permission === "granted") {
             notified.current.add(tag);
             const n = new Notification("Ritual check-in", { body: h.question, tag, requireInteraction: true });
-            n.onclick = () => { window.focus(); n.close(); };
+            n.onclick = () => { showApp(); n.close(); };
           }
           document.title = "● " + h.question;
           return;
