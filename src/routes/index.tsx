@@ -6,6 +6,7 @@ import {
 } from "@/lib/habits";
 import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
+import { DailyQuote } from "@/components/DailyQuote";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -75,11 +76,12 @@ function Index() {
   };
 
   return (
-    <main className="relative mx-auto max-w-3xl px-6 py-14 font-serif">
+    <main className="relative mx-auto max-w-3xl px-6 pb-14 pt-12 font-serif">
       <Link
         to="/note" title="Back to the note" aria-label="Back to the note"
         className="absolute left-2 top-2 flex h-8 w-8 items-center justify-center rounded text-2xl leading-none text-muted-foreground hover:bg-muted hover:text-foreground"
       >−</Link>
+      <DailyQuote className="mb-8" />
       <header className="mb-12 flex items-end justify-between gap-4 border-b border-border pb-6">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Daily rituals</p>

@@ -4,6 +4,7 @@ import { type Habit, dateKey, goalLabel, weekProgress } from "@/lib/habits";
 import { useCheckins } from "@/lib/use-checkins";
 import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
+import { DailyQuote } from "@/components/DailyQuote";
 
 export const Route = createFileRoute("/note")({
   head: () => ({
@@ -23,14 +24,13 @@ function Note() {
   const now = useNow();
 
   return (
-    <main className="mx-auto max-w-3xl px-6 py-6 font-serif">
-      <div className="flex items-center justify-between">
-        <h2 className="font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Your check-ins</h2>
-        <Link
-          to="/" title="Add or edit habits" aria-label="Add or edit habits"
-          className="flex h-8 w-8 items-center justify-center rounded text-2xl leading-none text-muted-foreground hover:bg-muted hover:text-foreground"
-        >+</Link>
-      </div>
+    <main className="relative mx-auto max-w-3xl px-6 pb-6 pt-12 font-serif">
+      <Link
+        to="/" title="Add or edit habits" aria-label="Add or edit habits"
+        className="absolute left-2 top-2 flex h-8 w-8 items-center justify-center rounded text-2xl leading-none text-muted-foreground hover:bg-muted hover:text-foreground"
+      >+</Link>
+      <DailyQuote className="mb-6" />
+      <h2 className="font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Your check-ins</h2>
 
       <section className="mt-3 space-y-2">
         {ready && habits.length === 0 && <p className="text-muted-foreground italic">Nothing scheduled yet.</p>}
