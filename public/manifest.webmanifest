@@ -1,0 +1,9 @@
+{
+  "name": "Ritual — habit check-ins",
+  "short_name": "Ritual",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4efe6",
+  "theme_color": "#1f3a2e",
+  "icons": [{ "src": "/favicon.ico", "sizes": "48x48", "type": "image/x-icon" }]
+}
