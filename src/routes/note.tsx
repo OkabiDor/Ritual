@@ -1,10 +1,15 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { type Habit, dateKey, goalLabel, weekProgress } from "@/lib/habits";
 import { useCheckins } from "@/lib/use-checkins";
 import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
 import { DailyQuote } from "@/components/DailyQuote";
+import { Clock } from "@/components/Clock";
+import { useFitWindow } from "@/lib/use-fit-window";
+
+/** Desktop window width for the main page (its height follows the content). */
+const NOTE_WIDTH = 460;
 
 export const Route = createFileRoute("/note")({
   head: () => ({
@@ -22,13 +27,16 @@ function Note() {
   const { habits, entries, ready, prompt, answer, later, addUpdate, removeUpdate } = useCheckins();
   const [logging, setLogging] = useState<{ habit: Habit; day: string } | null>(null);
   const now = useNow();
+  const mainRef = useRef<HTMLElement>(null);
+  useFitWindow(mainRef, NOTE_WIDTH, !!prompt || !!logging);
 
   return (
-    <main className="relative mx-auto max-w-3xl px-6 pb-6 pt-12 font-serif">
+    <main ref={mainRef} className="relative mx-auto max-w-3xl px-6 pb-6 pt-12 font-serif">
       <Link
         to="/" title="Add or edit habits" aria-label="Add or edit habits"
         className="absolute left-2 top-2 flex h-8 w-8 items-center justify-center rounded text-2xl leading-none text-muted-foreground hover:bg-muted hover:text-foreground"
       >+</Link>
+      <Clock />
       <DailyQuote className="mb-6" />
       <h2 className="font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Your check-ins</h2>
 

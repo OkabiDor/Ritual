@@ -3,7 +3,7 @@
 // Everything stays on this computer:
 // - Installed (the .exe): runs the bundled production server on 127.0.0.1, no project needed.
 // - From the project folder (npm start): uses the local dev server on localhost:8080.
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen } = require("electron");
 const path = require("path");
 const http = require("http");
 const cp = require("child_process");
@@ -78,6 +78,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 560,
     height: 760,
+    useContentSize: true, // sizes below are the page area, without the title bar
     show: !START_HIDDEN,
     title: "Ritual",
     icon: ICON,
@@ -132,6 +133,25 @@ function createTray() {
 }
 
 ipcMain.on("ritual:show", show);
+
+// Each page asks for its own size: the main page is compact, the add/edit page wider.
+// Height follows the page's content, capped to the screen (the page scrolls past that).
+ipcMain.on("ritual:fit", (e, width, height) => {
+  if (!win || e.sender !== win.webContents || !Number.isFinite(width) || !Number.isFinite(height)) return;
+  if (win.isMaximized() || win.isFullScreen()) return;
+  const area = screen.getDisplayMatching(win.getBounds()).workArea;
+  const frame = win.getSize()[1] - win.getContentSize()[1]; // title bar height
+  const w = Math.round(Math.min(Math.max(width, 320), area.width));
+  const h = Math.round(Math.min(Math.max(height, 200), area.height - frame));
+  const [cw, ch] = win.getContentSize();
+  if (cw === w && ch === h) return;
+  win.setContentSize(w, h);
+  // Keep the whole window on screen after growing.
+  const b = win.getBounds();
+  const x = Math.min(Math.max(b.x, area.x), area.x + area.width - b.width);
+  const y = Math.min(Math.max(b.y, area.y), area.y + area.height - b.height);
+  if (x !== b.x || y !== b.y) win.setPosition(x, y);
+});
 
 app.whenReady().then(async () => {
   // Lets Windows show this app's notifications (with its name) when it isn't installed.

@@ -8,6 +8,8 @@ import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
 import { DailyQuote } from "@/components/DailyQuote";
 import { showApp } from "@/lib/desktop";
+import { Clock } from "@/components/Clock";
+import { useFitWindow } from "@/lib/use-fit-window";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -76,19 +78,20 @@ function Index() {
     setPrompt(null);
   };
 
+  const mainRef = useRef<HTMLElement>(null);
+  useFitWindow(mainRef, EDIT_WIDTH, !!prompt || !!logging);
+
   return (
-    <main className="relative mx-auto max-w-3xl px-6 pb-14 pt-12 font-serif">
+    <main ref={mainRef} className="relative mx-auto max-w-3xl px-6 pb-14 pt-12 font-serif">
       <Link
         to="/note" title="Back to the note" aria-label="Back to the note"
         className="absolute left-2 top-2 flex h-8 w-8 items-center justify-center rounded text-2xl leading-none text-muted-foreground hover:bg-muted hover:text-foreground"
       >−</Link>
+      <Clock />
       <DailyQuote className="mb-8" />
-      <header className="mb-12 flex items-end justify-between gap-4 border-b border-border pb-6">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Daily rituals</p>
-          <h1 className="mt-2 text-5xl font-semibold leading-none">Ritual</h1>
-        </div>
-        <Clock />
+      <header className="mb-12 border-b border-border pb-6">
+        <p className="font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Daily rituals</p>
+        <h1 className="mt-2 text-5xl font-semibold leading-none">Ritual</h1>
       </header>
 
       {perm !== "granted" && (
@@ -133,14 +136,8 @@ function Index() {
   );
 }
 
-function Clock() {
-  const [t, setT] = useState("");
-  useEffect(() => {
-    const f = () => setT(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
-    f(); const i = setInterval(f, 1000); return () => clearInterval(i);
-  }, []);
-  return <span className="font-mono text-3xl text-primary">{t}</span>;
-}
+/** Desktop window width for this page (its height follows the content). */
+const EDIT_WIDTH = 560;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const HOURS = Array.from({ length: 24 }, (_, i) => pad(i));
