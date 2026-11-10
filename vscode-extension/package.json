@@ -1,0 +1,49 @@
+{
+  "name": "habit-ping-preview",
+  "displayName": "Habit Ping Preview",
+  "description": "Live preview of the Habit Ping Journal app inside VS Code. Starts the dev server for you.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "private": true,
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "activationEvents": ["workspaceContains:.lovable"],
+  "contributes": {
+    "commands": [
+      { "command": "habitPreview.open", "title": "Habit Ping: Open App Preview" },
+      { "command": "habitPreview.restart", "title": "Habit Ping: Restart Dev Server" },
+      { "command": "habitPreview.stop", "title": "Habit Ping: Stop Dev Server" }
+    ],
+    "configuration": {
+      "title": "Habit Ping Preview",
+      "properties": {
+        "habitPreview.url": {
+          "type": "string",
+          "default": "http://localhost:8080",
+          "description": "URL checked first. If something already answers here, the preview uses it instead of starting a new server."
+        },
+        "habitPreview.path": {
+          "type": "string",
+          "default": "/note",
+          "description": "Page the preview opens on. /note is the sticky note; / is the add/edit page."
+        },
+        "habitPreview.devCommand": {
+          "type": "string",
+          "default": "npm run dev",
+          "description": "Command that starts the dev server."
+        },
+        "habitPreview.installCommand": {
+          "type": "string",
+          "default": "npm install",
+          "description": "Command run first if node_modules is missing."
+        },
+        "habitPreview.openOnStartup": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open the preview automatically when the project is opened."
+        }
+      }
+    }
+  }
+}
