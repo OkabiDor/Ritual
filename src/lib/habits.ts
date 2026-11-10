@@ -25,7 +25,7 @@ export const dateKey = (d: Date) =>
 /** Returns the date key of an occurrence that is due now and not yet answered, or null. */
 export function dueOccurrence(habit: Habit, now: Date, entries: Entry[]): string | null {
   if (!habit.active) return null;
-  const [h, m] = habit.time.split(":").map(Number);
+  const [h = 0, m = 0] = habit.time.split(":").map(Number);
   const scheduled = new Date(now);
   scheduled.setHours(h, m, 0, 0);
   if (now < scheduled) return null;
