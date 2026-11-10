@@ -15,4 +15,13 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  vite: {
+    // Always pre-bundle these. @tanstack/react-router is served un-bundled in dev and imports
+    // @tanstack/react-store, which imports the CommonJS use-sync-external-store shim. If that
+    // chain reaches the browser un-bundled (seen after dev-server restarts), the page fails with
+    // "does not provide an export named 'useSyncExternalStoreWithSelector'" and never hydrates.
+    optimizeDeps: {
+      include: ["@tanstack/react-store", "use-sync-external-store/shim/with-selector"],
+    },
+  },
 });

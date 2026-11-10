@@ -21,7 +21,10 @@ function cfg(key) {
 
 function root() {
   const f = vscode.workspace.workspaceFolders;
-  return f && f.length ? f[0].uri.fsPath : undefined;
+  if (!f || !f.length) return undefined;
+  // VS Code reports "c:\..." on Windows; the app's config builds paths from the working folder,
+  // so use the usual "C:\..." to avoid Vite treating the same file as two different files.
+  return f[0].uri.fsPath.replace(/^([a-z]):/, (_, d) => d.toUpperCase() + ":");
 }
 
 function isUp(url) {
