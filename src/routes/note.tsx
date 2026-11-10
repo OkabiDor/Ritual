@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { type Habit, dateKey, goalLabel, weekProgress } from "@/lib/habits";
 import { useCheckins } from "@/lib/use-checkins";
+import { SNOOZE_MINUTES } from "@/lib/snooze";
 import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
 import { DailyQuote } from "@/components/DailyQuote";
@@ -98,7 +99,7 @@ function PromptModal({ habit, onAnswer, onLater }: { habit: Habit; onAnswer: (v:
             <button className="rounded bg-primary px-6 font-mono uppercase tracking-wider text-primary-foreground">Save</button>
           </form>
         )}
-        <button onClick={onLater} className="mt-5 font-mono text-xs uppercase tracking-wider text-muted-foreground hover:underline">Remind me later</button>
+        <button onClick={onLater} className="mt-5 font-mono text-xs uppercase tracking-wider text-muted-foreground hover:underline">Remind me in {SNOOZE_MINUTES} min</button>
       </div>
     </div>
   );

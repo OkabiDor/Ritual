@@ -8,6 +8,7 @@ import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
 import { DailyQuote } from "@/components/DailyQuote";
 import { isDesktop, notifyCheckin } from "@/lib/desktop";
+import { SNOOZE_MINUTES, checkinTag, isSnoozed, snooze } from "@/lib/snooze";
 import { Clock } from "@/components/Clock";
 import { useFitWindow } from "@/lib/use-fit-window";
 
@@ -53,9 +54,9 @@ function Index() {
       const now = new Date();
       for (const h of habits) {
         const key = dueOccurrence(h, now, entries);
-        if (key) {
+        if (key && !isSnoozed(h.id, key)) {
           setPrompt({ habit: h, key });
-          notifyCheckin(h.id + key, h.question);
+          notifyCheckin(checkinTag(h.id, key), h.question);
           document.title = "● " + h.question;
           return;
         }
@@ -119,7 +120,7 @@ function Index() {
         ))}
       </section>
 
-      {prompt && <PromptModal habit={prompt.habit} onAnswer={answer} onLater={() => setPrompt(null)} />}
+      {prompt && <PromptModal habit={prompt.habit} onAnswer={answer} onLater={() => { snooze(prompt.habit.id, prompt.key); setPrompt(null); }} />}
       {logging && !prompt && (
         <LogDialog
           habit={logging.habit} entries={entries} initialDay={logging.day}
@@ -359,7 +360,7 @@ function PromptModal({ habit, onAnswer, onLater }: { habit: Habit; onAnswer: (v:
             <button className="rounded bg-primary px-6 font-mono uppercase tracking-wider text-primary-foreground">Save</button>
           </form>
         )}
-        <button onClick={onLater} className="mt-5 font-mono text-xs uppercase tracking-wider text-muted-foreground hover:underline">Remind me later</button>
+        <button onClick={onLater} className="mt-5 font-mono text-xs uppercase tracking-wider text-muted-foreground hover:underline">Remind me in {SNOOZE_MINUTES} min</button>
       </div>
     </div>
   );

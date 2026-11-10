@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { type Entry, type Habit, dateKey, dueOccurrence, load, meetsGoal, saveEntries } from "@/lib/habits";
 import { notifyCheckin } from "@/lib/desktop";
+import { checkinTag, isSnoozed, snooze } from "@/lib/snooze";
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -29,9 +30,9 @@ export function useCheckins() {
       const now = new Date();
       for (const h of habits) {
         const key = dueOccurrence(h, now, entries);
-        if (key) {
+        if (key && !isSnoozed(h.id, key)) {
           setPrompt({ habit: h, key });
-          notifyCheckin(h.id + key, h.question);
+          notifyCheckin(checkinTag(h.id, key), h.question);
           document.title = "● " + h.question;
           return;
         }
@@ -56,7 +57,8 @@ export function useCheckins() {
     ready,
     prompt: prompt?.habit ?? null,
     answer,
-    later: () => setPrompt(null),
+    /** "Remind me later": snooze this check-in, then ask again. */
+    later: () => { if (prompt) snooze(prompt.habit.id, prompt.key); setPrompt(null); },
     askNow: (habit: Habit) => setPrompt({ habit, key: dateKey(new Date()) }),
     /** Log an update for any day (YYYY-MM-DD). */
     addUpdate: (habit: Habit, day: string, value: string) =>

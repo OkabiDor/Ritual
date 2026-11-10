@@ -17,6 +17,18 @@ describe("dueOccurrence", () => {
     const e = [{ id: "x", habitId: "a", dueKey: "2026-11-10", answer: "5", done: true, at: 0 }];
     expect(dueOccurrence(base, new Date(2026, 10, 10, 9, 0), e)).toBeNull();
   });
+  it("added after today's time: not asked until the next day's time", () => {
+    const added = new Date(2026, 10, 10, 13, 30).getTime();
+    const h = { ...base, createdAt: added };
+    expect(dueOccurrence(h, new Date(2026, 10, 10, 13, 31), [])).toBeNull();
+    expect(dueOccurrence(h, new Date(2026, 10, 10, 23, 59), [])).toBeNull();
+    expect(dueOccurrence(h, new Date(2026, 10, 11, 7, 59), [])).toBeNull();
+    expect(dueOccurrence(h, new Date(2026, 10, 11, 8, 0), [])).toBe("2026-11-11");
+  });
+  it("added before today's time: asked today", () => {
+    const h = { ...base, createdAt: new Date(2026, 10, 10, 7, 0).getTime() };
+    expect(dueOccurrence(h, new Date(2026, 10, 10, 8, 0), [])).toBe("2026-11-10");
+  });
   it("skips days not selected", () => {
     // Nov 10 2026 is a Tuesday (2)
     expect(dueOccurrence({ ...base, days: [1] }, new Date(2026, 10, 10, 9, 0), [])).toBeNull();

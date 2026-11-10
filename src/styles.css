@@ -79,6 +79,8 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-done: var(--done);
+  --color-missed: var(--missed);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -121,6 +123,8 @@
   --accent-foreground: oklch(0.2 0.03 50);
   --destructive: oklch(0.55 0.2 27);
   --destructive-foreground: oklch(0.98 0 0);
+  --done: oklch(0.66 0.17 145); /* week bar: completed */
+  --missed: oklch(0.6 0.2 25); /* week bar: not completed */
   --border: oklch(0.82 0.03 85);
   --input: oklch(0.82 0.03 85);
   --ring: oklch(0.72 0.15 55);
@@ -156,6 +160,8 @@
   --accent-foreground: oklch(0.984 0.003 247.858);
   --destructive: oklch(0.704 0.191 22.216);
   --destructive-foreground: oklch(0.984 0.003 247.858);
+  --done: oklch(0.7 0.17 145);
+  --missed: oklch(0.65 0.2 25);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.551 0.027 264.364);

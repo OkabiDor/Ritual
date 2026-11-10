@@ -61,7 +61,8 @@ export function dueOccurrence(habit: Habit, now: Date, entries: Entry[]): string
   scheduled.setHours(h, m, 0, 0);
   if (now < scheduled) return null;
   if (habit.days.length > 0 && !habit.days.includes(now.getDay())) return null;
-  if (habit.days.length === 0 && scheduled.getTime() < habit.createdAt) return null;
+  // Added after today's time had passed: first ask at the next scheduled time, not right away.
+  if (scheduled.getTime() < habit.createdAt) return null;
   const key = dateKey(now);
   if (entries.some((e) => e.habitId === habit.id && e.dueKey === key)) return null;
   if (habit.days.length === 0 && entries.some((e) => e.habitId === habit.id)) return null;
