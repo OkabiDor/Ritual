@@ -3,7 +3,7 @@
 // Everything stays on this computer:
 // - Installed (the .exe): runs the bundled production server on 127.0.0.1, no project needed.
 // - From the project folder (npm start): uses the local dev server on localhost:8080.
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen } = require("electron");
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen, Notification } = require("electron");
 const path = require("path");
 const http = require("http");
 const cp = require("child_process");
@@ -78,7 +78,8 @@ function createWindow() {
   win = new BrowserWindow({
     width: 560,
     height: 760,
-    useContentSize: true, // sizes below are the page area, without the title bar
+    useContentSize: true,
+    frame: false, // no title bar, like a sticky note; the page shows its own bar when hovered at the top
     show: !START_HIDDEN,
     title: "Ritual",
     icon: ICON,
@@ -89,7 +90,8 @@ function createWindow() {
       backgroundThrottling: false, // keep the check-in timer running while hidden
     },
   });
-  win.loadURL("data:text/html,<body style='font-family:Segoe UI;background:#f4efe6;color:#555;display:flex;align-items:center;justify-content:center;height:90vh'>Starting Ritual…</body>");
+  win.loadURL("data:text/html,<body style='-webkit-app-region:drag;font-family:Segoe UI;background:#f4efe6;color:#555;display:flex;align-items:center;justify-content:center;height:90vh'>Starting Ritual…</body>");
+  win.webContents.on("did-finish-load", () => { atTop = false; });
 
   // X hides to the tray instead of quitting.
   win.on("close", (e) => {
@@ -134,22 +136,64 @@ function createTray() {
 
 ipcMain.on("ritual:show", show);
 
+// Frameless window: the page's own bar asks for these.
+ipcMain.on("ritual:window", (e, action) => {
+  if (!win || e.sender !== win.webContents) return;
+  if (action === "minimize") win.minimize();
+  else if (action === "maximize") win.isMaximized() ? win.unmaximize() : win.maximize();
+  else if (action === "close") win.close(); // hides to the tray
+});
+
+// Tells the page when the mouse is at the top edge, so it can show its bar. Done here because
+// a frameless window's drag area doesn't report the mouse to the page.
+let atTop = false;
+setInterval(() => {
+  if (!win || !win.isVisible() || win.isMinimized()) return;
+  const c = screen.getCursorScreenPoint();
+  const b = win.getContentBounds();
+  const inside = c.x >= b.x && c.x < b.x + b.width && c.y >= b.y && c.y < b.y + b.height;
+  const y = c.y - b.y;
+  const next = inside && (atTop ? y < 44 : y < 8); // appear at the very top, stay while over the bar
+  if (next !== atTop) {
+    atTop = next;
+    win.webContents.send("ritual:top-hover", next);
+  }
+}, 100);
+
+// Check-in notifications come from here as real Windows notifications, so they don't depend on
+// the page's notification permission. They stay until dismissed; clicking one opens Ritual.
+const shown = new Set(); // keeps each notification alive until it's clicked or closed
+ipcMain.on("ritual:notify", (e, title, body) => {
+  if (!win || e.sender !== win.webContents || !Notification.isSupported()) return;
+  const n = new Notification({ title: String(title).slice(0, 200), body: String(body).slice(0, 300), icon: ICON, timeoutType: "never" });
+  const done = () => shown.delete(n);
+  n.on("click", () => { done(); show(); });
+  n.on("close", done);
+  n.on("failed", done);
+  shown.add(n);
+  n.show();
+});
+
 // Each page asks for its own size: the main page is compact, the add/edit page wider.
-// Height follows the page's content, capped to the screen (the page scrolls past that).
+// The window grows from where it is: its top-left corner stays put and the height runs down
+// to the bottom of the screen at most (the page scrolls past that). It only moves when it
+// would otherwise be cut off at the right, or have less than MIN_ROOM to grow into below.
+const MIN_ROOM = 400;
 ipcMain.on("ritual:fit", (e, width, height) => {
   if (!win || e.sender !== win.webContents || !Number.isFinite(width) || !Number.isFinite(height)) return;
   if (win.isMaximized() || win.isFullScreen()) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
-  const frame = win.getSize()[1] - win.getContentSize()[1]; // title bar height
-  const w = Math.round(Math.min(Math.max(width, 320), area.width));
-  const h = Math.round(Math.min(Math.max(height, 200), area.height - frame));
-  const [cw, ch] = win.getContentSize();
-  if (cw === w && ch === h) return;
-  win.setContentSize(w, h);
-  // Keep the whole window on screen after growing.
+  const frame = win.getSize()[1] - win.getContentSize()[1]; // title bar height (0 when frameless)
   const b = win.getBounds();
-  const x = Math.min(Math.max(b.x, area.x), area.x + area.width - b.width);
-  const y = Math.min(Math.max(b.y, area.y), area.y + area.height - b.height);
+  const w = Math.round(Math.min(Math.max(width, 320), area.width));
+  const want = Math.round(Math.min(Math.max(height, 200), area.height - frame));
+  const room = area.y + area.height - b.y - frame; // space from the window's top to the screen bottom
+  const h = Math.min(want, Math.max(room, Math.min(want, MIN_ROOM)));
+  const x = Math.min(Math.max(b.x, area.x), area.x + area.width - w);
+  const y = Math.min(Math.max(b.y, area.y), area.y + area.height - h - frame);
+  const [cw, ch] = win.getContentSize();
+  if (cw === w && ch === h && x === b.x && y === b.y) return;
+  win.setContentSize(w, h);
   if (x !== b.x || y !== b.y) win.setPosition(x, y);
 });
 
@@ -162,7 +206,7 @@ app.whenReady().then(async () => {
     await ensureServer();
     await win.loadURL(`${APP_URL}/note`);
   } catch (e) {
-    win.loadURL(`data:text/html,<body style='font-family:Segoe UI;padding:24px'>${encodeURIComponent(e.message)}</body>`);
+    win.loadURL(`data:text/html,<body style='-webkit-app-region:drag;font-family:Segoe UI;padding:24px'>${encodeURIComponent(e.message)}</body>`);
     show();
   }
 });

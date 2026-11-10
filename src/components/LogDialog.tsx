@@ -4,6 +4,7 @@ import { type Entry, type Habit, dateKey, dayResult, goalLabel } from "@/lib/hab
 /**
  * Update a habit for any day up to today. Number habits add to the day's total;
  * Yes/No and text set the day's answer. Each update can be removed to correct mistakes.
+ * Saving an update closes the window; open it again for the next one.
  */
 export function LogDialog({ habit, entries, initialDay, onAdd, onDelete, onClose }: {
   habit: Habit;
@@ -27,7 +28,7 @@ export function LogDialog({ habit, entries, initialDay, onAdd, onDelete, onClose
   const submit = (value: string) => {
     if (!value.trim()) return;
     onAdd(day, value.trim());
-    setV("");
+    onClose();
   };
   const isNumber = habit.answerType === "number";
   const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -77,7 +78,7 @@ export function LogDialog({ habit, entries, initialDay, onAdd, onDelete, onClose
             <button className="rounded bg-primary px-6 font-mono uppercase tracking-wider text-primary-foreground">{isNumber ? "Add" : "Save"}</button>
           </form>
         )}
-        <button onClick={onClose} className="mt-5 font-mono text-xs uppercase tracking-wider text-muted-foreground hover:underline">Done</button>
+        <button onClick={onClose} className="mt-5 font-mono text-xs uppercase tracking-wider text-muted-foreground hover:underline">Close</button>
       </div>
     </div>
   );

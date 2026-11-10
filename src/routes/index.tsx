@@ -7,7 +7,7 @@ import {
 import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
 import { DailyQuote } from "@/components/DailyQuote";
-import { showApp } from "@/lib/desktop";
+import { isDesktop, notifyCheckin } from "@/lib/desktop";
 import { Clock } from "@/components/Clock";
 import { useFitWindow } from "@/lib/use-fit-window";
 
@@ -33,14 +33,15 @@ function Index() {
   const [prompt, setPrompt] = useState<{ habit: Habit; key: string } | null>(null);
   const [perm, setPerm] = useState<string>("default");
   const [logging, setLogging] = useState<{ habit: Habit; day: string } | null>(null);
-  const notified = useRef(new Set<string>());
 
   useEffect(() => {
     const d = load();
     setHabits(d.habits);
     setEntries(d.entries);
     setReady(true);
-    if ("Notification" in window) setPerm(Notification.permission);
+    // The desktop app sends notifications itself, so it never needs the browser's permission.
+    if (isDesktop()) setPerm("granted");
+    else if ("Notification" in window) setPerm(Notification.permission);
   }, []);
   useEffect(() => { if (ready) saveHabits(habits); }, [habits, ready]);
   useEffect(() => { if (ready) saveEntries(entries); }, [entries, ready]);
@@ -54,12 +55,7 @@ function Index() {
         const key = dueOccurrence(h, now, entries);
         if (key) {
           setPrompt({ habit: h, key });
-          const tag = h.id + key;
-          if (!notified.current.has(tag) && "Notification" in window && Notification.permission === "granted") {
-            notified.current.add(tag);
-            const n = new Notification("Ritual check-in", { body: h.question, tag, requireInteraction: true });
-            n.onclick = () => { showApp(); n.close(); };
-          }
+          notifyCheckin(h.id + key, h.question, h.time);
           document.title = "● " + h.question;
           return;
         }

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { type Entry, type Habit, dateKey, dueOccurrence, load, meetsGoal, saveEntries } from "@/lib/habits";
-import { showApp } from "@/lib/desktop";
+import { notifyCheckin } from "@/lib/desktop";
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -13,7 +13,6 @@ export function useCheckins() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [ready, setReady] = useState(false);
   const [prompt, setPrompt] = useState<{ habit: Habit; key: string } | null>(null);
-  const notified = useRef(new Set<string>());
 
   useEffect(() => {
     const d = load();
@@ -32,12 +31,7 @@ export function useCheckins() {
         const key = dueOccurrence(h, now, entries);
         if (key) {
           setPrompt({ habit: h, key });
-          const tag = h.id + key;
-          if (!notified.current.has(tag) && "Notification" in window && Notification.permission === "granted") {
-            notified.current.add(tag);
-            const n = new Notification("Ritual check-in", { body: h.question, tag, requireInteraction: true });
-            n.onclick = () => { showApp(); n.close(); };
-          }
+          notifyCheckin(h.id + key, h.question, h.time);
           document.title = "● " + h.question;
           return;
         }
