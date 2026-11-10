@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import {
-  type AnswerType, type Entry, type Habit,
-  dueOccurrence, load, saveEntries, saveHabits, streak, dateKey,
+  type AnswerType, type Entry, type Goal, type Habit,
+  dueOccurrence, load, saveEntries, saveHabits, streak, dateKey, meetsGoal, goalLabel,
 } from "@/lib/habits";
 
 export const Route = createFileRoute("/")({
@@ -64,8 +64,9 @@ function Index() {
     return () => clearInterval(t);
   }, [habits, entries, prompt, ready]);
 
-  const answer = (done: boolean, value: string) => {
+  const answer = (value: string) => {
     if (!prompt) return;
+    const done = meetsGoal(prompt.habit, value);
     setEntries((e) => [...e, { id: uid(), habitId: prompt.habit.id, dueKey: prompt.key, answer: value, done, at: Date.now() }]);
     setPrompt(null);
   };
@@ -113,10 +114,84 @@ function Index() {
 function Clock() {
   const [t, setT] = useState("");
   useEffect(() => {
-    const f = () => setT(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    const f = () => setT(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
     f(); const i = setInterval(f, 1000); return () => clearInterval(i);
   }, []);
   return <span className="font-mono text-3xl text-primary">{t}</span>;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const HOURS = Array.from({ length: 24 }, (_, i) => pad(i));
+const MINUTES = Array.from({ length: 60 }, (_, i) => pad(i));
+
+const ROW = 32; // px per number
+const VISIBLE = 6; // numbers visible at once
+
+/** A scrollable column of numbers showing VISIBLE rows; click (or Enter/Space) to pick. */
+function Wheel({ label, items, value, onChange }: { label: string; items: string[]; value: string; onChange: (v: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Bring the selected number into view on first render.
+  useEffect(() => {
+    const el = ref.current;
+    const i = items.indexOf(value);
+    if (el && i >= 0) el.scrollTop = Math.max(0, (i - 2) * ROW);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div
+      ref={ref}
+      role="listbox"
+      aria-label={label}
+      className="w-16 snap-y snap-mandatory overflow-y-auto overscroll-contain rounded border border-input bg-card [scrollbar-width:thin]"
+      style={{ height: ROW * VISIBLE }}
+    >
+      {items.map((x) => {
+        const on = x === value;
+        return (
+          <button
+            type="button" key={x} role="option" aria-selected={on} onClick={() => onChange(x)}
+            className={`block w-full snap-start text-center font-mono text-lg ${on ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+            style={{ height: ROW }}
+          >{x}</button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * 24-hour time field ("HH:MM"). Looks like a normal input; clicking it opens a
+ * pop-up with an hour wheel (00–23) and a minute wheel (00–59).
+ */
+function TimePicker({ value, onChange, className }: { value: string; onChange: (v: string) => void; className: string }) {
+  const [h = "08", m = "00"] = value.split(":");
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+
+  return (
+    <div ref={box} className="relative mt-1">
+      <button
+        type="button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        className={className + " text-left font-mono"}
+      >{h}:{m}</button>
+      {open && (
+        <div className="absolute left-0 top-full z-20 mt-1 flex items-center gap-2 rounded border border-border bg-card p-2 shadow-lg">
+          <Wheel label="Hour" items={HOURS} value={h} onChange={(x) => onChange(`${x}:${m}`)} />
+          <span className="font-mono text-2xl">:</span>
+          <Wheel label="Minute" items={MINUTES} value={m} onChange={(x) => { onChange(`${h}:${x}`); setOpen(false); }} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 function NewHabit({ onAdd }: { onAdd: (h: Habit) => void }) {
@@ -124,7 +199,11 @@ function NewHabit({ onAdd }: { onAdd: (h: Habit) => void }) {
   const [time, setTime] = useState("08:00");
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [answerType, setType] = useState<AnswerType>("yesno");
+  const [target, setTarget] = useState("");
+  const [direction, setDirection] = useState<"atLeast" | "atMost">("atLeast");
+  const [want, setWant] = useState(true);
   const input = "w-full rounded border border-input bg-card px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ring";
+  const label = "font-mono text-xs uppercase tracking-wider text-muted-foreground";
 
   return (
     <form
@@ -132,8 +211,17 @@ function NewHabit({ onAdd }: { onAdd: (h: Habit) => void }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (!question.trim()) return;
-        onAdd({ id: uid(), question: question.trim(), time, days, answerType, createdAt: Date.now(), active: true });
+        let goal: Goal | undefined;
+        if (answerType === "number") {
+          if (target.trim() === "" || !Number.isFinite(Number(target))) return;
+          goal = { kind: "number", target: Number(target), direction };
+        } else if (answerType === "yesno") {
+          goal = { kind: "yesno", want };
+        }
+        const base = { id: uid(), question: question.trim(), time, days, answerType, createdAt: Date.now(), active: true };
+        onAdd(goal ? { ...base, goal } : base);
         setQ("");
+        setTarget("");
       }}
     >
       <label className="block">
@@ -141,10 +229,10 @@ function NewHabit({ onAdd }: { onAdd: (h: Habit) => void }) {
         <input className={input + " mt-1 text-xl"} placeholder="How many pages did you read last night?" value={question} onChange={(e) => setQ(e.target.value)} />
       </label>
       <div className="grid gap-5 sm:grid-cols-3">
-        <label className="block">
+        <div>
           <span className="font-mono text-xs uppercase tracking-wider text-muted-foreground">Time</span>
-          <input type="time" className={input + " mt-1 font-mono"} value={time} onChange={(e) => setTime(e.target.value)} />
-        </label>
+          <TimePicker value={time} onChange={setTime} className={input} />
+        </div>
         <label className="block">
           <span className="font-mono text-xs uppercase tracking-wider text-muted-foreground">Answer</span>
           <select className={input + " mt-1"} value={answerType} onChange={(e) => setType(e.target.value as AnswerType)}>
@@ -165,6 +253,32 @@ function NewHabit({ onAdd }: { onAdd: (h: Habit) => void }) {
             ))}
           </div>
         </div>
+      </div>
+      <div>
+        <span className={label}>Goal</span>
+        {answerType === "number" && (
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <select className={input + " w-auto"} value={direction} onChange={(e) => setDirection(e.target.value as "atLeast" | "atMost")}>
+              <option value="atLeast">At least</option>
+              <option value="atMost">At most</option>
+            </select>
+            <input
+              type="number" step="any" required className={input + " w-32 font-mono"} placeholder="e.g. 20"
+              value={target} onChange={(e) => setTarget(e.target.value)}
+            />
+          </div>
+        )}
+        {answerType === "yesno" && (
+          <div className="mt-1 flex gap-2">
+            {[true, false].map((w) => (
+              <button
+                type="button" key={String(w)} onClick={() => setWant(w)}
+                className={`rounded px-4 py-2 font-mono text-xs uppercase ${want === w ? "bg-primary text-primary-foreground" : "border border-input text-muted-foreground"}`}
+              >{w ? "Yes" : "No"}</button>
+            ))}
+          </div>
+        )}
+        {answerType === "text" && <p className="mt-1 text-sm italic text-muted-foreground">Any answer counts as done.</p>}
       </div>
       <button className="rounded bg-primary px-5 py-2.5 font-mono text-xs uppercase tracking-wider text-primary-foreground">Schedule</button>
     </form>
@@ -188,6 +302,7 @@ function HabitRow({ habit, entries, onToggle, onDelete, onAskNow }: {
           <p className="text-xl">{habit.question}</p>
           <p className="mt-1 font-mono text-xs text-muted-foreground">
             {habit.time} · {habit.days.length === 0 ? "once" : habit.days.length === 7 ? "every day" : habit.days.sort().map((d) => DAYS[d]).join(" ")}
+            {" · goal "}{goalLabel(habit)}
           </p>
         </div>
         <div className="text-right">
@@ -214,20 +329,21 @@ function HabitRow({ habit, entries, onToggle, onDelete, onAskNow }: {
   );
 }
 
-function PromptModal({ habit, onAnswer, onLater }: { habit: Habit; onAnswer: (done: boolean, v: string) => void; onLater: () => void }) {
+function PromptModal({ habit, onAnswer, onLater }: { habit: Habit; onAnswer: (v: string) => void; onLater: () => void }) {
   const [v, setV] = useState("");
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/60 p-6 backdrop-blur-sm">
       <div className="w-full max-w-lg rounded border border-border bg-card p-8 shadow-2xl">
         <p className="font-mono text-xs uppercase tracking-[0.3em] text-accent">{habit.time} check-in</p>
         <h2 className="mt-3 text-3xl font-semibold leading-tight">{habit.question}</h2>
+        <p className="mt-2 font-mono text-xs uppercase tracking-wider text-muted-foreground">Goal: {goalLabel(habit)}</p>
         {habit.answerType === "yesno" ? (
           <div className="mt-8 grid grid-cols-2 gap-3">
-            <button onClick={() => onAnswer(true, "Yes")} className="rounded bg-primary py-3 font-mono uppercase tracking-wider text-primary-foreground">Yes</button>
-            <button onClick={() => onAnswer(false, "No")} className="rounded border border-input py-3 font-mono uppercase tracking-wider">No</button>
+            <button onClick={() => onAnswer("Yes")} className="rounded border border-input py-3 font-mono uppercase tracking-wider">Yes</button>
+            <button onClick={() => onAnswer("No")} className="rounded border border-input py-3 font-mono uppercase tracking-wider">No</button>
           </div>
         ) : (
-          <form className="mt-8 flex gap-3" onSubmit={(e) => { e.preventDefault(); if (!v.trim()) return; onAnswer(habit.answerType === "number" ? Number(v) > 0 : true, v.trim()); }}>
+          <form className="mt-8 flex gap-3" onSubmit={(e) => { e.preventDefault(); if (!v.trim()) return; onAnswer(v.trim()); }}>
             <input autoFocus type={habit.answerType === "number" ? "number" : "text"} value={v} onChange={(e) => setV(e.target.value)}
               className="flex-1 rounded border border-input bg-background px-3 py-3 font-mono text-xl focus:outline-none focus:ring-2 focus:ring-ring" />
             <button className="rounded bg-primary px-6 font-mono uppercase tracking-wider text-primary-foreground">Save</button>

@@ -1,13 +1,44 @@
 export type AnswerType = "yesno" | "number" | "text";
 
+export type Goal =
+  | { kind: "number"; target: number; direction: "atLeast" | "atMost" }
+  | { kind: "yesno"; want: boolean };
+
 export interface Habit {
   id: string;
   question: string;
   time: string; // "HH:MM" 24h
   days: number[]; // 0=Sun..6=Sat; empty = one-time
   answerType: AnswerType;
+  goal?: Goal; // missing on habits created before goals existed
   createdAt: number;
   active: boolean;
+}
+
+/** Whether an answer meets the habit's goal. Text answers always count. */
+export function meetsGoal(habit: Habit, answer: string): boolean {
+  const g = habit.goal;
+  if (habit.answerType === "number") {
+    const n = Number(answer);
+    if (!Number.isFinite(n)) return false;
+    if (g?.kind !== "number") return n > 0; // legacy behaviour
+    return g.direction === "atLeast" ? n >= g.target : n <= g.target;
+  }
+  if (habit.answerType === "yesno") {
+    const want = g?.kind === "yesno" ? g.want : true;
+    return (answer === "Yes") === want;
+  }
+  return answer.trim().length > 0;
+}
+
+/** Short human description of the goal, e.g. "≥ 20" or "No". */
+export function goalLabel(habit: Habit): string {
+  const g = habit.goal;
+  if (g?.kind === "number") return `${g.direction === "atLeast" ? "≥" : "≤"} ${g.target}`;
+  if (g?.kind === "yesno") return g.want ? "Yes" : "No";
+  if (habit.answerType === "number") return "> 0";
+  if (habit.answerType === "yesno") return "Yes";
+  return "any answer";
 }
 
 export interface Entry {
@@ -50,6 +81,24 @@ export function streak(habit: Habit, entries: Entry[], today: Date): number {
     d.setDate(d.getDate() - 1);
   }
   return count;
+}
+
+export type TodayStatus = "done" | "missed" | "due" | "later" | "off";
+
+/**
+ * Where a habit stands today: done (goal met), missed (answered, goal not met),
+ * due (time passed, unanswered), later (not yet time), off (not scheduled today).
+ */
+export function todayStatus(habit: Habit, entries: Entry[], now: Date): TodayStatus {
+  const key = dateKey(now);
+  const mine = entries.filter((e) => e.habitId === habit.id);
+  const today = mine.find((e) => e.dueKey === key);
+  if (today) return today.done ? "done" : "missed";
+  if (habit.days.length === 0) {
+    if (mine.length > 0) return "off"; // one-time habit already answered
+  } else if (!habit.days.includes(now.getDay())) return "off";
+  const [h = 0, m = 0] = habit.time.split(":").map(Number);
+  return now.getHours() * 60 + now.getMinutes() >= h * 60 + m ? "due" : "later";
 }
 
 const HK = "habits.v1";
