@@ -6,19 +6,34 @@ the window, so check-in notifications still arrive (like WhatsApp Desktop).
 - **X** hides the window; Ritual keeps running in the tray (the hidden-icons area by the clock).
 - **Tray icon:** click to open. Right-click for *Start with Windows* and *Quit Ritual*.
 - **Notifications** are normal Windows notifications; clicking one brings the window back.
-- Everything stays on this computer. The app is served by the local dev server on
-  `localhost:8080`; if that isn't already running, Ritual starts it and stops it on quit.
+- Everything stays on this computer. Nothing connects to the internet.
 
-## Setup
+## Installer (.exe)
+
+```powershell
+cd desktop
+npm install      # first time only
+npm run dist
+```
+
+This makes `desktop/dist/Ritual Setup <version>.exe`. Run it to install Ritual with a
+Desktop and Start menu shortcut. The installed app needs no project folder: it carries its
+own copy of the app and serves it on `127.0.0.1:48613` (this computer only).
+
+After changing the app, run `npm run dist` again and reinstall. Saved habits are kept.
+
+## Running from the project folder
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File desktop\install.ps1
 ```
 
-This installs Electron into `desktop/node_modules` (one-time download) and adds **Ritual**
-to the Start menu. The main project's packages are untouched.
+This adds a Start menu shortcut that runs the app from the project, using the dev server on
+`localhost:8080` (started automatically if it isn't running).
 
 ## Notes
 
-- The desktop app keeps its own saved data, separate from a browser or the VS Code preview.
-- It needs the project folder and its `node_modules` (run `npm install` in the project once).
+- Each way of running Ritual (installed app, project shortcut, browser, VS Code preview) keeps
+  its own saved data.
+- The installer isn't signed, so Windows may show "Windows protected your PC" the first time.
+  Click **More info → Run anyway**.

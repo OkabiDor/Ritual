@@ -1,16 +1,22 @@
 // Ritual desktop app: shows the app in a window, keeps running in the system tray when the
 // window is closed (like WhatsApp Desktop), so check-in notifications still arrive.
-// Everything stays on this computer: the app is served by the local dev server on localhost.
+// Everything stays on this computer:
+// - Installed (the .exe): runs the bundled production server on 127.0.0.1, no project needed.
+// - From the project folder (npm start): uses the local dev server on localhost:8080.
 const { app, BrowserWindow, Tray, Menu, ipcMain, shell } = require("electron");
 const path = require("path");
 const http = require("http");
 const cp = require("child_process");
 
-// The project folder, with the usual "C:\" drive letter (Vite treats "c:\" as different files).
+const PACKAGED = app.isPackaged;
+const APP_ID = "com.ritual.habits"; // must match "appId" in package.json (Windows uses it for notifications)
+// Dev: the project folder, with the usual "C:\" drive letter (Vite treats "c:\" as different files).
 const ROOT = path.resolve(__dirname, "..").replace(/^([a-z]):/, (_, d) => d.toUpperCase() + ":");
-const PORT = 8080;
-const APP_URL = `http://localhost:${PORT}`;
-const ICON = path.join(ROOT, "public", "favicon.ico");
+// A fixed port keeps saved habits in the same place between runs (storage is tied to the address).
+const PORT = PACKAGED ? 48613 : 8080;
+const APP_URL = PACKAGED ? `http://127.0.0.1:${PORT}` : `http://localhost:${PORT}`;
+const ICON = PACKAGED ? path.join(process.resourcesPath, "icon.ico") : path.join(ROOT, "public", "favicon.ico");
+const LOGIN_ARGS = PACKAGED ? ["--hidden"] : [app.getAppPath(), "--hidden"];
 const START_HIDDEN = process.argv.includes("--hidden"); // used when starting with Windows
 
 let win = null;
@@ -35,12 +41,24 @@ function isUp() {
 
 async function ensureServer() {
   if (await isUp()) return;
-  server = cp.spawn(`npx vite dev --port ${PORT} --strictPort`, { cwd: ROOT, shell: true, windowsHide: true, stdio: "ignore" });
+  if (PACKAGED) {
+    // The bundled production server (built with NITRO_PRESET=node-server), run by Electron as Node.
+    const entry = path.join(process.resourcesPath, "app-server", "server", "index.mjs");
+    server = cp.spawn(process.execPath, [entry], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", HOST: "127.0.0.1", PORT: String(PORT) },
+      windowsHide: true,
+      stdio: "ignore",
+    });
+  } else {
+    server = cp.spawn(`npx vite dev --port ${PORT} --strictPort`, { cwd: ROOT, shell: true, windowsHide: true, stdio: "ignore" });
+  }
   for (let i = 0; i < 90; i++) {
     if (await isUp()) return;
     await new Promise((r) => setTimeout(r, 1000));
   }
-  throw new Error("The app server did not start. Run `npm run dev` in the project folder to see why.");
+  throw new Error(PACKAGED
+    ? `Ritual could not start its local server on port ${PORT}. Another program may be using that port.`
+    : "The app server did not start. Run `npm run dev` in the project folder to see why.");
 }
 
 function stopServer() {
@@ -87,7 +105,7 @@ function createWindow() {
 }
 
 function startsWithWindows() {
-  return app.getLoginItemSettings({ path: process.execPath, args: [app.getAppPath(), "--hidden"] }).openAtLogin;
+  return app.getLoginItemSettings({ path: process.execPath, args: LOGIN_ARGS }).openAtLogin;
 }
 
 function createTray() {
@@ -102,7 +120,7 @@ function createTray() {
         type: "checkbox",
         checked: startsWithWindows(),
         click: (item) => {
-          app.setLoginItemSettings({ openAtLogin: item.checked, path: process.execPath, args: [app.getAppPath(), "--hidden"] });
+          app.setLoginItemSettings({ openAtLogin: item.checked, path: process.execPath, args: LOGIN_ARGS });
           tray.setContextMenu(menu());
         },
       },
@@ -117,7 +135,7 @@ ipcMain.on("ritual:show", show);
 
 app.whenReady().then(async () => {
   // Lets Windows show this app's notifications (with its name) when it isn't installed.
-  app.setAppUserModelId(process.execPath);
+  app.setAppUserModelId(PACKAGED ? APP_ID : process.execPath);
   createWindow();
   createTray();
   try {

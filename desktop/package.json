@@ -1,13 +1,55 @@
 {
   "name": "ritual-desktop",
+  "productName": "Ritual",
   "private": true,
-  "version": "0.1.0",
-  "description": "Runs Ritual as a desktop app that keeps sending check-in notifications from the system tray after its window is closed.",
+  "version": "1.0.0",
+  "description": "Ritual habit check-ins. Keeps sending check-in notifications from the system tray after its window is closed.",
+  "author": "Ritual",
   "main": "main.cjs",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "node build.cjs"
   },
   "devDependencies": {
-    "electron": "33.2.1"
+    "electron": "33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.ritual.habits",
+    "productName": "Ritual",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../.output",
+        "to": "app-server"
+      },
+      {
+        "from": "../public/favicon.ico",
+        "to": "icon.ico"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "../public/favicon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Ritual",
+      "runAfterFinish": true,
+      "artifactName": "Ritual Setup ${version}.exe"
+    },
+    "afterPack": "./after-pack.cjs"
   }
 }
