@@ -67,8 +67,11 @@ function stopServer() {
   else server.kill("SIGTERM");
 }
 
+// The window, unless it's gone (it's destroyed while quitting).
+const live = () => (win && !win.isDestroyed() ? win : null);
+
 function show() {
-  if (!win) return;
+  if (!live()) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -92,6 +95,7 @@ function createWindow() {
   });
   win.loadURL("data:text/html,<body style='-webkit-app-region:drag;font-family:Segoe UI;background:#f4efe6;color:#555;display:flex;align-items:center;justify-content:center;height:90vh'>Starting Ritual…</body>");
   win.webContents.on("did-finish-load", () => { atTop = false; });
+  win.on("closed", () => { win = null; });
 
   // X hides to the tray instead of quitting.
   win.on("close", (e) => {
@@ -138,7 +142,7 @@ ipcMain.on("ritual:show", show);
 
 // Frameless window: the page's own bar asks for these.
 ipcMain.on("ritual:window", (e, action) => {
-  if (!win || e.sender !== win.webContents) return;
+  if (!live() || e.sender !== win.webContents) return;
   if (action === "minimize") win.minimize();
   else if (action === "maximize") win.isMaximized() ? win.unmaximize() : win.maximize();
   else if (action === "close") win.close(); // hides to the tray
@@ -147,8 +151,8 @@ ipcMain.on("ritual:window", (e, action) => {
 // Tells the page when the mouse is at the top edge, so it can show its bar. Done here because
 // a frameless window's drag area doesn't report the mouse to the page.
 let atTop = false;
-setInterval(() => {
-  if (!win || !win.isVisible() || win.isMinimized()) return;
+const hoverTimer = setInterval(() => {
+  if (quitting || !live() || !win.isVisible() || win.isMinimized()) return;
   const c = screen.getCursorScreenPoint();
   const b = win.getContentBounds();
   const inside = c.x >= b.x && c.x < b.x + b.width && c.y >= b.y && c.y < b.y + b.height;
@@ -164,7 +168,7 @@ setInterval(() => {
 // the page's notification permission. They stay until dismissed; clicking one opens Ritual.
 const shown = new Set(); // keeps each notification alive until it's clicked or closed
 ipcMain.on("ritual:notify", (e, title, body) => {
-  if (!win || e.sender !== win.webContents || !Notification.isSupported()) return;
+  if (!live() || e.sender !== win.webContents || !Notification.isSupported()) return;
   const n = new Notification({ title: String(title).slice(0, 200), body: String(body).slice(0, 300), icon: ICON, timeoutType: "never" });
   const done = () => shown.delete(n);
   n.on("click", () => { done(); show(); });
@@ -180,7 +184,7 @@ ipcMain.on("ritual:notify", (e, title, body) => {
 // would otherwise be cut off at the right, or have less than MIN_ROOM to grow into below.
 const MIN_ROOM = 400;
 ipcMain.on("ritual:fit", (e, width, height) => {
-  if (!win || e.sender !== win.webContents || !Number.isFinite(width) || !Number.isFinite(height)) return;
+  if (!live() || e.sender !== win.webContents || !Number.isFinite(width) || !Number.isFinite(height)) return;
   if (win.isMaximized() || win.isFullScreen()) return;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
   const frame = win.getSize()[1] - win.getContentSize()[1]; // title bar height (0 when frameless)
@@ -204,8 +208,9 @@ app.whenReady().then(async () => {
   createTray();
   try {
     await ensureServer();
-    await win.loadURL(`${APP_URL}/note`);
+    if (live()) await win.loadURL(`${APP_URL}/note`);
   } catch (e) {
+    if (!live()) return; // quit while starting
     win.loadURL(`data:text/html,<body style='-webkit-app-region:drag;font-family:Segoe UI;padding:24px'>${encodeURIComponent(e.message)}</body>`);
     show();
   }
@@ -213,5 +218,5 @@ app.whenReady().then(async () => {
 
 // Keep running in the tray when the window is closed.
 app.on("window-all-closed", () => {});
-app.on("before-quit", () => { quitting = true; });
+app.on("before-quit", () => { quitting = true; clearInterval(hoverTimer); });
 app.on("will-quit", stopServer);

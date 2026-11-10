@@ -31,7 +31,7 @@ export function useCheckins() {
         const key = dueOccurrence(h, now, entries);
         if (key) {
           setPrompt({ habit: h, key });
-          notifyCheckin(h.id + key, h.question, h.time);
+          notifyCheckin(h.id + key, h.question);
           document.title = "● " + h.question;
           return;
         }

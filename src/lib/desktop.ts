@@ -1,3 +1,5 @@
+import { quoteForDay } from "@/lib/quotes";
+
 /** Bridge to the Ritual desktop app (desktop/), present only when running inside it. */
 interface RitualDesktop {
   show: () => void;
@@ -45,14 +47,16 @@ export function onTopHover(cb: (atTop: boolean) => void, onAvailable?: () => voi
 const notified = new Set<string>();
 
 /**
- * Notify that a check-in is due, showing its question. Once per check-in (`tag`).
+ * Notify that a check-in is due: its question as the title and today's quote as the text.
+ * Once per check-in (`tag`).
  * The desktop app shows it as a Windows notification (no permission needed); a browser
  * uses web notifications once they're allowed. Clicking it brings the app to the front.
  */
-export function notifyCheckin(tag: string, question: string, time: string) {
+export function notifyCheckin(tag: string, question: string) {
   if (notified.has(tag)) return;
+  const quote = quoteForDay(new Date());
   const title = question;
-  const body = `Your ${time} check-in. Click to answer.`;
+  const body = `“${quote.text}” — ${quote.author}`;
   const desktop = bridge();
   if (desktop?.notify) {
     notified.add(tag);
