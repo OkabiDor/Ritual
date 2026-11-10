@@ -16,6 +16,9 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
+    // Only reachable from this computer, never from other devices on the network.
+    // (Lovable's cloud sandbox sets its own host, so this only affects running it locally.)
+    server: { host: "localhost" },
     // Always pre-bundle these. @tanstack/react-router is served un-bundled in dev and imports
     // @tanstack/react-store, which imports the CommonJS use-sync-external-store shim. If that
     // chain reaches the browser un-bundled (seen after dev-server restarts), the page fails with
