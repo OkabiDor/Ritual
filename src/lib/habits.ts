@@ -83,22 +83,38 @@ export function streak(habit: Habit, entries: Entry[], today: Date): number {
   return count;
 }
 
-export type TodayStatus = "done" | "missed" | "due" | "later" | "off";
+export interface WeekDay {
+  key: string; // YYYY-MM-DD
+  day: number; // 0=Sun..6=Sat
+  scheduled: boolean;
+  isToday: boolean;
+  isFuture: boolean;
+  entry: Entry | undefined;
+}
 
-/**
- * Where a habit stands today: done (goal met), missed (answered, goal not met),
- * due (time passed, unanswered), later (not yet time), off (not scheduled today).
- */
-export function todayStatus(habit: Habit, entries: Entry[], now: Date): TodayStatus {
-  const key = dateKey(now);
+/** The current week (Sunday to Saturday) for one habit, plus how many scheduled days were done. */
+export function weekProgress(habit: Habit, entries: Entry[], now: Date) {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - start.getDay());
+  const todayKey = dateKey(now);
+  const createdKey = dateKey(new Date(habit.createdAt));
   const mine = entries.filter((e) => e.habitId === habit.id);
-  const today = mine.find((e) => e.dueKey === key);
-  if (today) return today.done ? "done" : "missed";
-  if (habit.days.length === 0) {
-    if (mine.length > 0) return "off"; // one-time habit already answered
-  } else if (!habit.days.includes(now.getDay())) return "off";
-  const [h = 0, m = 0] = habit.time.split(":").map(Number);
-  return now.getHours() * 60 + now.getMinutes() >= h * 60 + m ? "due" : "later";
+  const days: WeekDay[] = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    const key = dateKey(d);
+    const entry = mine.find((e) => e.dueKey === key);
+    const scheduled = habit.days.length === 0
+      ? key === (mine[0]?.dueKey ?? createdKey)
+      : habit.days.includes(i) && key >= createdKey;
+    return { key, day: i, scheduled: scheduled || !!entry, isToday: key === todayKey, isFuture: key > todayKey, entry };
+  });
+  return {
+    days,
+    done: days.filter((d) => d.entry?.done).length,
+    scheduled: days.filter((d) => d.scheduled).length,
+  };
 }
 
 const HK = "habits.v1";

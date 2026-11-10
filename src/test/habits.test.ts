@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dueOccurrence, meetsGoal, goalLabel, todayStatus, type Habit } from "@/lib/habits";
+import { dueOccurrence, meetsGoal, goalLabel, weekProgress, type Habit } from "@/lib/habits";
 
 const base: Habit = {
   id: "a", question: "Pages?", time: "08:00", days: [0, 1, 2, 3, 4, 5, 6],
@@ -53,18 +53,25 @@ describe("meetsGoal", () => {
   });
 });
 
-describe("todayStatus", () => {
-  const now = new Date(2026, 10, 10, 9, 0); // Tue 09:00
-  const entry = (done: boolean) => [{ id: "x", habitId: "a", dueKey: "2026-11-10", answer: "", done, at: 0 }];
-  it("done / missed come from today's answer", () => {
-    expect(todayStatus(base, entry(true), now)).toBe("done");
-    expect(todayStatus(base, entry(false), now)).toBe("missed");
+describe("weekProgress", () => {
+  const h: Habit = { ...base, answerType: "yesno", days: [1, 3, 5] };
+  it("covers Sunday to Saturday and counts only scheduled days", () => {
+    const now = new Date(2026, 10, 11, 12, 0); // Wed Nov 11 2026
+    const entries = [
+      { id: "1", habitId: "a", dueKey: "2026-11-09", answer: "Yes", done: true, at: 0 }, // Mon
+      { id: "2", habitId: "a", dueKey: "2026-11-11", answer: "No", done: false, at: 0 }, // Wed
+      { id: "3", habitId: "a", dueKey: "2026-11-02", answer: "Yes", done: true, at: 0 }, // last week
+    ];
+    const w = weekProgress(h, entries, now);
+    expect(w.days[0]!.key).toBe("2026-11-08");
+    expect(w.days[6]!.key).toBe("2026-11-14");
+    expect(w.scheduled).toBe(3);
+    expect(w.done).toBe(1);
+    expect(w.days[3]!.isToday).toBe(true);
   });
-  it("due once the time has passed, later before it", () => {
-    expect(todayStatus(base, [], now)).toBe("due");
-    expect(todayStatus({ ...base, time: "21:30" }, [], now)).toBe("later");
-  });
-  it("off on days that are not scheduled", () => {
-    expect(todayStatus({ ...base, days: [1] }, [], now)).toBe("off");
+  it("does not count days before the habit was created", () => {
+    const now = new Date(2026, 10, 11, 12, 0);
+    const w = weekProgress({ ...h, createdAt: new Date(2026, 10, 10).getTime() }, [], now);
+    expect(w.scheduled).toBe(2); // Wed + Fri, not Mon
   });
 });
