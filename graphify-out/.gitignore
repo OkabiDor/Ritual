@@ -1,0 +1,7 @@
+# graphify: keep only the graph and report; the rest is local cache and machine-specific paths
+*
+!.gitignore
+!graph.json
+!graph.html
+!GRAPH_REPORT.md
+!.graphify_labels.json
