@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Ritual</string>
+    <string name="title_activity_main">Ritual</string>
+    <string name="package_name">com.ritual.habits</string>
+    <string name="custom_url_scheme">com.ritual.habits</string>
+    <string name="widget_description">Today’s rituals and this week’s progress. Mark Yes/No rituals done right from your home screen.</string>
+</resources>

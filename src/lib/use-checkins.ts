@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { type Entry, type Habit, dateKey, dueOccurrence, load, meetsGoal, saveEntries } from "@/lib/habits";
 import { notifyCheckin } from "@/lib/desktop";
+import { useAndroidPending } from "@/lib/android";
 import { checkinTag, isSnoozed, snooze } from "@/lib/snooze";
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -22,6 +23,10 @@ export function useCheckins() {
     setReady(true);
   }, []);
   useEffect(() => { if (ready) saveEntries(entries); }, [entries, ready]);
+  useAndroidPending(ready, setEntries, (id) => {
+    const h = habits.find((x) => x.id === id);
+    if (h) setPrompt({ habit: h, key: dateKey(new Date()) });
+  });
 
   useEffect(() => {
     if (!ready) return;

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import {
   type AnswerType, type Entry, type Goal, type Habit,
@@ -8,6 +8,7 @@ import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
 import { DailyQuote } from "@/components/DailyQuote";
 import { isDesktop, notifyCheckin } from "@/lib/desktop";
+import { isAndroid, requestAndroidNotifications, shouldOpenNoteFirst, useAndroidPending } from "@/lib/android";
 import { SNOOZE_MINUTES, checkinTag, isSnoozed, snooze } from "@/lib/snooze";
 import { Clock } from "@/components/Clock";
 import { useFitWindow } from "@/lib/use-fit-window";
@@ -34,18 +35,27 @@ function Index() {
   const [prompt, setPrompt] = useState<{ habit: Habit; key: string } | null>(null);
   const [perm, setPerm] = useState<string>("default");
   const [logging, setLogging] = useState<{ habit: Habit; day: string } | null>(null);
+  const navigate = useNavigate();
 
   useEffect(() => {
+    if (shouldOpenNoteFirst()) { void navigate({ to: "/note", replace: true }); return; }
     const d = load();
     setHabits(d.habits);
     setEntries(d.entries);
     setReady(true);
     // The desktop app sends notifications itself, so it never needs the browser's permission.
     if (isDesktop()) setPerm("granted");
+    // Android asks for its own permission (Android 13+); already allowed means nothing to show.
+    else if (isAndroid()) void requestAndroidNotifications().then((ok) => setPerm(ok ? "granted" : "denied"));
     else if ("Notification" in window) setPerm(Notification.permission);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (ready) saveHabits(habits); }, [habits, ready]);
   useEffect(() => { if (ready) saveEntries(entries); }, [entries, ready]);
+  useAndroidPending(ready, setEntries, (id) => {
+    const h = habits.find((x) => x.id === id);
+    if (h) setPrompt({ habit: h, key: dateKey(new Date()) });
+  });
 
   useEffect(() => {
     if (!ready) return;
@@ -94,12 +104,15 @@ function Index() {
       {perm !== "granted" && (
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded border border-accent bg-card p-4">
           <p className="text-sm">
-            Allow notifications so check-ins reach you while this page is open. To keep getting them after
-            closing it, use the Ritual desktop app, which stays in the system tray.
+            {isAndroid()
+              ? "Allow notifications so check-ins reach you, even when Ritual is closed."
+              : "Allow notifications so check-ins reach you while this page is open. To keep getting them after closing it, use the Ritual desktop app, which stays in the system tray."}
           </p>
           <button
             className="rounded bg-accent px-4 py-2 font-mono text-xs uppercase tracking-wider text-accent-foreground"
-            onClick={async () => setPerm(await Notification.requestPermission())}
+            onClick={async () => setPerm(isAndroid()
+              ? ((await requestAndroidNotifications()) ? "granted" : "denied")
+              : await Notification.requestPermission())}
           >Enable</button>
         </div>
       )}
@@ -344,7 +357,7 @@ function PromptModal({ habit, onAnswer, onLater }: { habit: Habit; onAnswer: (v:
   const [v, setV] = useState("");
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/60 p-6 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded border border-border bg-card p-8 shadow-2xl">
+      <div className="w-full max-w-lg rounded border border-border bg-card p-6 shadow-2xl sm:p-8">
         <p className="font-mono text-xs uppercase tracking-[0.3em] text-accent">{habit.time} check-in</p>
         <h2 className="mt-3 text-3xl font-semibold leading-tight">{habit.question}</h2>
         <p className="mt-2 font-mono text-xs uppercase tracking-wider text-muted-foreground">Goal: {goalLabel(habit)}</p>
@@ -356,7 +369,7 @@ function PromptModal({ habit, onAnswer, onLater }: { habit: Habit; onAnswer: (v:
         ) : (
           <form className="mt-8 flex gap-3" onSubmit={(e) => { e.preventDefault(); if (!v.trim()) return; onAnswer(v.trim()); }}>
             <input autoFocus type={habit.answerType === "number" ? "number" : "text"} value={v} onChange={(e) => setV(e.target.value)}
-              className="flex-1 rounded border border-input bg-background px-3 py-3 font-mono text-xl focus:outline-none focus:ring-2 focus:ring-ring" />
+              className="min-w-0 flex-1 rounded border border-input bg-background px-3 py-3 font-mono text-xl focus:outline-none focus:ring-2 focus:ring-ring" />
             <button className="rounded bg-primary px-6 font-mono uppercase tracking-wider text-primary-foreground">Save</button>
           </form>
         )}

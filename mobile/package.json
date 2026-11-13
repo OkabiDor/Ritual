@@ -1,0 +1,14 @@
+{
+  "name": "ritual-mobile",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Ritual for Android: the app plus a home-screen widget and check-in notifications.",
+  "scripts": {
+    "dist": "node build.cjs"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.2.1",
+    "@capacitor/cli": "^6.2.1",
+    "@capacitor/core": "^6.2.1"
+  }
+}

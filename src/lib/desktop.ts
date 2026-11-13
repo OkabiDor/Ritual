@@ -1,4 +1,5 @@
 import { quoteForDay } from "@/lib/quotes";
+import { isAndroid } from "@/lib/android";
 
 /** Bridge to the Ritual desktop app (desktop/), present only when running inside it. */
 interface RitualDesktop {
@@ -54,6 +55,7 @@ const notified = new Set<string>();
  */
 export function notifyCheckin(tag: string, question: string) {
   if (notified.has(tag)) return;
+  if (isAndroid()) return; // the Android app posts its own notification on time, even when closed
   const quote = quoteForDay(new Date());
   const title = question;
   const body = `“${quote.text}” — ${quote.author}`;

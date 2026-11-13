@@ -9,11 +9,18 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
+// The Android app (mobile/) has no server: it needs plain files with an index.html shell.
+// Only `node mobile/build.cjs` sets this; normal and Lovable builds are unchanged.
+const ANDROID = process.env["RITUAL_TARGET"] === "android";
+
 export default defineConfig({
+  // Android: no deploy server; TanStack prerenders the shell from its own server bundle.
+  ...(ANDROID ? { nitro: false } : {}),
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
+    ...(ANDROID ? { spa: { enabled: true, prerender: { outputPath: "/index.html" } } } : {}),
   },
   vite: {
     // Only reachable from this computer, never from other devices on the network.

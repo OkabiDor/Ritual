@@ -1,3 +1,5 @@
+import { syncAndroid } from "@/lib/android";
+
 export type AnswerType = "yesno" | "number" | "text";
 
 export type Goal =
@@ -148,5 +150,6 @@ export const load = () => ({
   habits: JSON.parse(localStorage.getItem(HK) || "[]") as Habit[],
   entries: JSON.parse(localStorage.getItem(EK) || "[]") as Entry[],
 });
-export const saveHabits = (h: Habit[]) => localStorage.setItem(HK, JSON.stringify(h));
-export const saveEntries = (e: Entry[]) => localStorage.setItem(EK, JSON.stringify(e));
+// The Android app copies every change to its widget and notification schedule.
+export const saveHabits = (h: Habit[]) => { localStorage.setItem(HK, JSON.stringify(h)); syncAndroid(); };
+export const saveEntries = (e: Entry[]) => { localStorage.setItem(EK, JSON.stringify(e)); syncAndroid(); };
