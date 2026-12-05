@@ -78,8 +78,9 @@ npm test           # run the unit tests
 
 ## How it was built
 
-Ritual was built with AI coding agents. I wrote the specs and the project rules that steer
-them ([CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md)), and reviewed and tested the results.
+Ritual was built with AI coding agents, driven by feature specs and structured prompts I wrote.
+I reviewed and tested the results. The agents' project rules are in [CLAUDE.md](CLAUDE.md) and
+[AGENTS.md](AGENTS.md).
 
 To keep the agents' token usage low, the codebase is indexed as a knowledge graph with
 [graphify](https://github.com/Graphify-Labs/graphify) (see `graphify-out/`). Agents query the graph
