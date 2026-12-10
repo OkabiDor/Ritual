@@ -14,6 +14,8 @@ export interface Habit {
   answerType: AnswerType;
   goal?: Goal; // missing on habits created before goals existed
   createdAt: number;
+  /** Last change (edit, pause/resume, restore), so the newest version wins when devices sync. */
+  updatedAt?: number;
   active: boolean;
 }
 
@@ -146,6 +148,7 @@ export function weekProgress(habit: Habit, entries: Entry[], now: Date) {
 
 const HK = "habits.v1";
 const EK = "entries.v1";
+const DK = "deleted.v1";
 export const load = () => ({
   habits: JSON.parse(localStorage.getItem(HK) || "[]") as Habit[],
   entries: JSON.parse(localStorage.getItem(EK) || "[]") as Entry[],
@@ -153,3 +156,38 @@ export const load = () => ({
 // The Android app copies every change to its widget and notification schedule.
 export const saveHabits = (h: Habit[]) => { localStorage.setItem(HK, JSON.stringify(h)); syncAndroid(); };
 export const saveEntries = (e: Entry[]) => { localStorage.setItem(EK, JSON.stringify(e)); syncAndroid(); };
+
+/** When a ritual was last changed: its updatedAt, or when it was created. */
+export const changedAt = (h: Habit) => h.updatedAt ?? h.createdAt;
+
+/**
+ * Ids of deleted rituals and removed answers, with when, so a deletion reaches the other
+ * device when they sync instead of the item coming back from there.
+ */
+export type Deleted = Record<string, number>;
+
+export function loadDeleted(): Deleted {
+  try {
+    const d = JSON.parse(localStorage.getItem(DK) || "{}");
+    return d && typeof d === "object" && !Array.isArray(d) ? (d as Deleted) : {};
+  } catch {
+    return {};
+  }
+}
+export const saveDeleted = (d: Deleted) => localStorage.setItem(DK, JSON.stringify(d));
+
+/** Records that these ids were deleted now. */
+export function markDeleted(ids: string[], now = Date.now()) {
+  if (ids.length === 0) return;
+  const d = loadDeleted();
+  for (const id of ids) d[id] = now;
+  saveDeleted(d);
+}
+
+/** Forgets that these ids were deleted (they're back, e.g. restored from a backup). */
+export function unmarkDeleted(ids: string[]) {
+  const d = loadDeleted();
+  let changed = false;
+  for (const id of ids) if (id in d) { delete d[id]; changed = true; }
+  if (changed) saveDeleted(d);
+}

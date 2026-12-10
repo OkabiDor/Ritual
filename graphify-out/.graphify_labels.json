@@ -1,5 +1,4 @@
 {
-  "1": "Ritual App Core",
   "2": "Desktop Installer Config",
   "3": "Radix UI Wrappers",
   "4": "VS Code Extension Manifest",
@@ -7,7 +6,6 @@
   "6": "TypeScript & Build Config",
   "7": "Sidebar UI",
   "9": "Lovable Project Rules",
-  "10": "Electron Main Process",
   "11": "Android Build Script",
   "13": "VS Code Extension",
   "14": "Command Palette UI",
@@ -18,7 +16,6 @@
   "21": "Desktop Build Scripts",
   "22": "Carousel UI",
   "23": "Android Example Tests",
-  "27": "Android Main Activity",
   "30": "Chart UI",
   "32": "npm Scripts",
   "33": "Navigation Menu UI",

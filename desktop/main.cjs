@@ -7,13 +7,19 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen, Notification } =
 const path = require("path");
 const http = require("http");
 const cp = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const crypto = require("crypto");
+const dgram = require("dgram");
 
 const PACKAGED = app.isPackaged;
+// For testing a separate copy (its own saved data, its own dev server). Not needed otherwise.
+if (process.env.RITUAL_PROFILE) app.setPath("userData", path.resolve(process.env.RITUAL_PROFILE));
 const APP_ID = "com.ritual.habits"; // must match "appId" in package.json (Windows uses it for notifications)
 // Dev: the project folder, with the usual "C:\" drive letter (Vite treats "c:\" as different files).
 const ROOT = path.resolve(__dirname, "..").replace(/^([a-z]):/, (_, d) => d.toUpperCase() + ":");
 // A fixed port keeps saved habits in the same place between runs (storage is tied to the address).
-const PORT = PACKAGED ? 48613 : 8080;
+const PORT = PACKAGED ? 48613 : Number(process.env.RITUAL_DEV_PORT) || 8080;
 const APP_URL = PACKAGED ? `http://127.0.0.1:${PORT}` : `http://localhost:${PORT}`;
 const ICON = PACKAGED ? path.join(process.resourcesPath, "icon.ico") : path.join(ROOT, "public", "favicon.ico");
 const LOGIN_ARGS = PACKAGED ? ["--hidden"] : [app.getAppPath(), "--hidden"];
@@ -201,7 +207,158 @@ ipcMain.on("ritual:fit", (e, width, height) => {
   if (x !== b.x || y !== b.y) win.setPosition(x, y);
 });
 
+// ---- Sync with the Android app over the local Wi-Fi ----------------------------------------------
+// Off until turned on in the app. Then the phone POSTs { code, data } to http://<this computer>:
+// SYNC_PORT/sync; the page merges it with this computer's data (src/lib/sync.ts), saves it, and
+// the merged data goes back to the phone. The pairing code keeps other devices on the network out.
+const SYNC_PORT = 48614; // must match SYNC_PORT in src/lib/sync.ts
+const SYNC_FILE = () => path.join(app.getPath("userData"), "sync.json");
+const MAX_BODY = 20 * 1024 * 1024;
+const newCode = () => String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+let syncSettings = { enabled: false, code: newCode() };
+let syncServer = null;
+let syncError = "";
+let wrongCodes = 0;
+const syncPending = new Map(); // request id -> { res, timer }
+let syncId = 0;
+
+function loadSyncSettings() {
+  try {
+    const s = JSON.parse(fs.readFileSync(SYNC_FILE(), "utf8"));
+    if (typeof s.enabled === "boolean" && /^\d{6}$/.test(s.code)) syncSettings = { enabled: s.enabled, code: s.code };
+  } catch { /* first run */ }
+}
+function saveSyncSettings() {
+  try { fs.writeFileSync(SYNC_FILE(), JSON.stringify(syncSettings)); } catch { /* read-only profile */ }
+}
+
+/**
+ * The address of the network connection this computer uses by default (normally the Wi-Fi or
+ * Ethernet the phone is on, not a VirtualBox/WSL adapter). A UDP "connect" sends nothing: it only
+ * asks Windows which local address it would use. Resolves "" when offline.
+ */
+function defaultAddress() {
+  return new Promise((resolve) => {
+    const s = dgram.createSocket("udp4");
+    const done = (ip) => { try { s.close(); } catch { /* closed */ } resolve(ip); };
+    s.on("error", () => done(""));
+    s.connect(53, "192.0.2.1", () => { try { done(s.address().address); } catch { done(""); } }); // TEST-NET-1: never routed
+  });
+}
+
+/** This computer's IPv4 addresses on the local network, the default connection's first. */
+async function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254.")) out.push(a.address);
+    }
+  }
+  const main = await defaultAddress();
+  return out.sort((a, b) => (b === main) - (a === main));
+}
+
+async function syncState() {
+  return { enabled: syncSettings.enabled, code: syncSettings.code, port: SYNC_PORT, addresses: await lanAddresses(), error: syncError || undefined };
+}
+
+function reply(res, status, body) {
+  if (res.headersSent) return;
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(body));
+}
+
+function sameCode(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+function handleSync(req, res) {
+  if (req.method !== "POST" || req.url !== "/sync") return reply(res, 404, { error: "Not found" });
+  const chunks = [];
+  let size = 0;
+  req.on("data", (c) => {
+    size += c.length;
+    if (size > MAX_BODY) { reply(res, 413, { error: "Too much data." }); req.destroy(); return; }
+    chunks.push(c);
+  });
+  req.on("end", () => {
+    if (res.headersSent) return;
+    let msg;
+    try { msg = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return reply(res, 400, { error: "Bad request." }); }
+    if (!msg || !sameCode(msg.code, syncSettings.code)) {
+      // Slow down guessing; after 20 wrong codes, a new code is needed.
+      if (++wrongCodes >= 20) { wrongCodes = 0; syncSettings.code = newCode(); saveSyncSettings(); sendSyncState(); }
+      setTimeout(() => reply(res, 401, { error: "The code doesn't match." }), 1000);
+      return;
+    }
+    wrongCodes = 0;
+    if (!live() || !win.webContents.getURL().startsWith(APP_URL)) {
+      return reply(res, 503, { error: "Ritual on the computer is still starting. Try again in a moment." });
+    }
+    const id = ++syncId;
+    const timer = setTimeout(() => {
+      syncPending.delete(id);
+      reply(res, 503, { error: "Ritual on the computer didn't answer. Open it there and try again." });
+    }, 10000);
+    syncPending.set(id, { res, timer });
+    win.webContents.send("ritual:sync-request", id, msg.data);
+  });
+}
+
+ipcMain.on("ritual:sync-response", (e, id, ok, data) => {
+  if (!live() || e.sender !== win.webContents) return;
+  const p = syncPending.get(id);
+  if (!p) return;
+  syncPending.delete(id);
+  clearTimeout(p.timer);
+  if (ok) reply(p.res, 200, { data });
+  else reply(p.res, 400, { error: String(data || "The computer couldn't read the phone's data.") });
+});
+
+function startSync() {
+  if (syncServer) return;
+  syncError = "";
+  const s = http.createServer(handleSync);
+  s.on("error", (err) => {
+    syncError = err.code === "EADDRINUSE"
+      ? `Port ${SYNC_PORT} is used by another program, so the phone can't connect.`
+      : `Couldn't start sync: ${err.message}`;
+    if (syncServer === s) syncServer = null;
+    sendSyncState();
+  });
+  // RITUAL_SYNC_HOST: for testing only (e.g. 127.0.0.1, which an Android emulator reaches as 10.0.2.2).
+  s.listen(SYNC_PORT, process.env.RITUAL_SYNC_HOST || "0.0.0.0");
+  syncServer = s;
+}
+function stopSync() {
+  if (!syncServer) return;
+  syncServer.close();
+  syncServer = null;
+  syncError = "";
+}
+async function sendSyncState() {
+  const state = await syncState();
+  if (live()) win.webContents.send("ritual:sync-state", state);
+}
+
+ipcMain.handle("ritual:sync-get", () => syncState());
+ipcMain.handle("ritual:sync-set", (_e, enabled) => {
+  syncSettings.enabled = Boolean(enabled);
+  saveSyncSettings();
+  if (syncSettings.enabled) startSync(); else stopSync();
+  return new Promise((r) => setTimeout(r, 150)).then(syncState); // lets a listen error show
+});
+ipcMain.handle("ritual:sync-new-code", () => {
+  syncSettings.code = newCode();
+  saveSyncSettings();
+  return syncState();
+});
+
 app.whenReady().then(async () => {
+  loadSyncSettings();
+  if (syncSettings.enabled) startSync();
   // Lets Windows show this app's notifications (with its name) when it isn't installed.
   app.setAppUserModelId(PACKAGED ? APP_ID : process.execPath);
   createWindow();
@@ -218,5 +375,5 @@ app.whenReady().then(async () => {
 
 // Keep running in the tray when the window is closed.
 app.on("window-all-closed", () => {});
-app.on("before-quit", () => { quitting = true; clearInterval(hoverTimer); });
+app.on("before-quit", () => { quitting = true; clearInterval(hoverTimer); stopSync(); });
 app.on("will-quit", stopServer);

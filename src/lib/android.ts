@@ -13,6 +13,7 @@ interface RitualAndroid {
   takePending: () => Promise<{ entries: string; snoozes: string; ask?: string }>;
   requestNotifications: () => Promise<{ granted: boolean }>;
   saveFile?: (file: { name: string; mime: string; text: string }) => Promise<{ saved: boolean }>;
+  httpPost?: (req: { url: string; body: string }) => Promise<{ status: number; body: string }>;
 }
 
 const plugin = (): RitualAndroid | undefined => {
@@ -154,5 +155,20 @@ export async function saveFileAndroid(name: string, mime: string, text: string):
     return (await save({ name, mime, text })).saved;
   } catch {
     return false;
+  }
+}
+
+/**
+ * POSTs JSON to the computer on the local network (sync). Done natively: the app's page is
+ * https, so it may not call http addresses itself. Throws with a message to show.
+ */
+export async function androidHttpPost(url: string, body: string): Promise<{ status: number; body: string }> {
+  const post = plugin()?.httpPost;
+  if (!post) throw new Error("Sync needs the Ritual Android app.");
+  try {
+    return await post({ url, body });
+  } catch (e) {
+    const msg = e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : String(e);
+    throw new Error(msg || "Couldn't reach the computer.");
   }
 }
