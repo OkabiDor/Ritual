@@ -47,7 +47,8 @@ export function mergeSync(a: SyncData, b: SyncData, now = Date.now()): SyncData 
     if (!entries.has(e.id) && !(e.id in deleted) && habits.has(e.habitId)) entries.set(e.id, e);
   }
   // Keep the order each device sees: rituals as on `a` then new ones; answers by time.
-  const order = new Map([...a.habits, ...b.habits].map((h, i) => [h.id, i]));
+  const order = new Map<string, number>();
+  [...a.habits, ...b.habits].forEach((h, i) => { if (!order.has(h.id)) order.set(h.id, i); });
   return {
     habits: [...habits.values()].sort((x, y) => (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0)),
     entries: [...entries.values()].sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)),

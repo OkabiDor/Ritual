@@ -8,6 +8,7 @@ import { isAndroid, useAndroidPending } from "@/lib/android";
 import { DATA_CHANGED, loadPhoneSync, serveDesktopSync, syncNow, syncSoon } from "@/lib/sync";
 import { checkinTag, isSnoozed, snooze } from "@/lib/snooze";
 import { mergeBackup } from "@/lib/backup";
+import { offerUndo } from "@/lib/undo";
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -79,12 +80,26 @@ export function useCheckins(title = "Ritual") {
     return () => clearInterval(t);
   }, [habits, entries, prompt, ready, title]);
 
+  /** Removes an answer: also on the other device when they sync. */
+  const removeEntry = (entryId: string) => {
+    markDeleted([entryId]);
+    setEntries((e) => e.filter((x) => x.id !== entryId));
+    syncSoon();
+  };
+
+  /** Saves an answer, with an Undo that takes it back (a due check-in is then asked again). */
+  const logAnswer = (habit: Habit, day: string, value: string) => {
+    const id = uid();
+    setEntries((e) => [...e, { id, habitId: habit.id, dueKey: day, answer: value, done: meetsGoal(habit, value), at: Date.now() }]);
+    syncSoon();
+    const what = habit.answerType === "number" ? `+${value}` : `“${value}”`;
+    offerUndo(`Saved ${what} for “${habit.question}”`, () => removeEntry(id));
+  };
+
   const answer = (value: string) => {
     if (!prompt) return;
-    const done = meetsGoal(prompt.habit, value);
-    setEntries((e) => [...e, { id: uid(), habitId: prompt.habit.id, dueKey: prompt.key, answer: value, done, at: Date.now() }]);
+    logAnswer(prompt.habit, prompt.key, value);
     setPrompt(null);
-    syncSoon();
   };
 
   return {
@@ -99,14 +114,17 @@ export function useCheckins(title = "Ritual") {
     later: () => { if (prompt) snooze(prompt.habit.id, prompt.key); setPrompt(null); },
     askNow: (habit: Habit) => setPrompt({ habit, key: dateKey(new Date()) }),
     /** Log an update for any day (YYYY-MM-DD). */
-    addUpdate: (habit: Habit, day: string, value: string) => {
-      setEntries((e) => [...e, { id: uid(), habitId: habit.id, dueKey: day, answer: value, done: meetsGoal(habit, value), at: Date.now() }]);
-      syncSoon();
-    },
+    addUpdate: logAnswer,
+    /** Remove a logged update, with an Undo that puts it back. */
     removeUpdate: (entryId: string) => {
-      markDeleted([entryId]);
-      setEntries((e) => e.filter((x) => x.id !== entryId));
-      syncSoon();
+      const old = entries.find((x) => x.id === entryId);
+      removeEntry(entryId);
+      if (!old) return;
+      // Put back under a new id: the removal may already have reached the other device.
+      offerUndo("Update removed", () => {
+        setEntries((e) => [...e, { ...old, id: uid() }].sort((a, b) => a.at - b.at));
+        syncSoon();
+      });
     },
     addHabit: (habit: Habit) => {
       setHabits((x) => [...x, { ...habit, updatedAt: Date.now() }]);
@@ -121,12 +139,33 @@ export function useCheckins(title = "Ritual") {
       setHabits((x) => x.map((y) => (y.id === id ? { ...y, active: !y.active, updatedAt: Date.now() } : y)));
       syncSoon();
     },
-    /** Delete a habit and all its answers. */
+    /** Delete a habit and all its answers, with an Undo that brings them back. */
     deleteHabit: (id: string) => {
-      markDeleted([id]);
+      const index = habits.findIndex((y) => y.id === id);
+      const habit = habits[index];
+      const its = entries.filter((y) => y.habitId === id);
+      const deletedAt = Date.now();
+      markDeleted([id], deletedAt);
       setHabits((x) => x.filter((y) => y.id !== id));
       setEntries((e) => e.filter((y) => y.habitId !== id));
       syncSoon();
+      if (!habit) return;
+      offerUndo(`Deleted “${habit.question}”`, () => {
+        // Changed after its deletion (even within the same millisecond), so it stays when the devices sync.
+        unmarkDeleted([id]);
+        const updatedAt = Math.max(Date.now(), deletedAt + 1);
+        setHabits((x) => {
+          if (x.some((y) => y.id === id)) return x;
+          const back = [...x];
+          back.splice(Math.min(index, back.length), 0, { ...habit, updatedAt });
+          return back;
+        });
+        setEntries((e) => {
+          const have = new Set(e.map((y) => y.id));
+          return [...e, ...its.filter((y) => !have.has(y.id))].sort((a, b) => a.at - b.at);
+        });
+        syncSoon();
+      });
     },
     /** Add a backup's rituals and answers that aren't here yet; returns how many were added. */
     restore: (backup: { habits: Habit[]; entries: Entry[] }) => {

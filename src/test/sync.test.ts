@@ -69,6 +69,12 @@ describe("mergeSync", () => {
     expect(mergeSync(once, once, NOW)).toEqual(once);
   });
 
+  it("keeps the rituals in the order this device shows them", () => {
+    const mine = data([habit("a"), habit("b"), habit("c")]);
+    const other = data([habit("c"), habit("d"), habit("a")]);
+    expect(mergeSync(mine, other, NOW).habits.map((h) => h.id)).toEqual(["a", "b", "c", "d"]);
+  });
+
   it("answers come out in time order", () => {
     const m = mergeSync(data([habit("a")], [entry("late", "a", 9)]), data([habit("a")], [entry("early", "a", 1)]), NOW);
     expect(m.entries.map((e) => e.id)).toEqual(["early", "late"]);
