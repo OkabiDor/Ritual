@@ -61,8 +61,18 @@ export function localData(): SyncData {
   return { ...load(), deleted: loadDeleted() };
 }
 
-/** Fired on window after synced data was saved, so the pages reload it. */
+/** Fired on window after synced data was saved; `detail` is the merged SyncData. */
 export const DATA_CHANGED = "ritual:data-changed";
+
+/**
+ * What a page should show after a sync: the synced data merged into what it has in memory,
+ * which may hold changes not saved yet (an answer just given, widget answers just taken).
+ * Those stay; the sync's additions, newer edits and deletions apply on top.
+ */
+export function mergeIntoState(current: { habits: Habit[]; entries: Entry[] }, synced: SyncData) {
+  const m = mergeSync({ habits: current.habits, entries: current.entries, deleted: {} }, synced);
+  return { habits: m.habits, entries: m.entries };
+}
 
 /** Merges data from the other device into this one's, saves it, and returns the merged data. */
 export function applyRemote(remote: SyncData): SyncData {
@@ -71,7 +81,7 @@ export function applyRemote(remote: SyncData): SyncData {
   saveHabits(merged.habits);
   saveEntries(merged.entries);
   saveDeleted(merged.deleted);
-  window.dispatchEvent(new Event(DATA_CHANGED));
+  window.dispatchEvent(new CustomEvent<SyncData>(DATA_CHANGED, { detail: merged }));
   return merged;
 }
 

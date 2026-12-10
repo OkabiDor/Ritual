@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type SetStateAction } from "react";
 import {
   type Entry, type Habit,
   dateKey, dueSlot, load, markDeleted, meetsGoal, saveEntries, saveHabits, unmarkDeleted,
 } from "@/lib/habits";
 import { notifyCheckin } from "@/lib/desktop";
 import { isAndroid, useAndroidPending } from "@/lib/android";
-import { DATA_CHANGED, loadPhoneSync, serveDesktopSync, syncNow, syncSoon } from "@/lib/sync";
+import { type SyncData, DATA_CHANGED, loadPhoneSync, mergeIntoState, serveDesktopSync, syncNow, syncSoon } from "@/lib/sync";
 import { checkinTag, isSnoozed, snooze } from "@/lib/snooze";
 import { mergeBackup } from "@/lib/backup";
 import { offerUndo } from "@/lib/undo";
@@ -16,6 +16,9 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
  * Loads habits/entries from storage, saves every change, and pops up check-ins when they're
  * due. Both pages use it: the note page to answer and update, the add/edit page also to
  * add, change, pause and delete rituals.
+ *
+ * Every change is saved at once (changeHabits/changeEntries), not later in an effect, so storage
+ * always has what's on screen: a sync arriving a moment after a change merges with it.
  */
 export function useCheckins(title = "Ritual") {
   const [habits, setHabits] = useState<Habit[]>([]);
@@ -23,18 +26,48 @@ export function useCheckins(title = "Ritual") {
   const [ready, setReady] = useState(false);
   // The check-in being asked: its ritual, day, and time (several a day are possible).
   const [prompt, setPrompt] = useState<{ habit: Habit; key: string; time?: string } | null>(null);
+  // The latest data, including changes made since the last render.
+  const habitsRef = useRef<Habit[]>([]);
+  const entriesRef = useRef<Entry[]>([]);
+  const loaded = useRef(false);
+
+  const changeHabits = (next: SetStateAction<Habit[]>) => {
+    const value = typeof next === "function" ? next(habitsRef.current) : next;
+    if (value === habitsRef.current) return;
+    habitsRef.current = value;
+    if (loaded.current) saveHabits(value);
+    setHabits(value);
+  };
+  const changeEntries = (next: SetStateAction<Entry[]>) => {
+    const value = typeof next === "function" ? next(entriesRef.current) : next;
+    if (value === entriesRef.current) return;
+    entriesRef.current = value;
+    if (loaded.current) saveEntries(value);
+    setEntries(value);
+  };
 
   useEffect(() => {
     const d = load();
+    habitsRef.current = d.habits;
+    entriesRef.current = d.entries;
+    loaded.current = true;
     setHabits(d.habits);
     setEntries(d.entries);
     setReady(true);
   }, []);
-  // Synced data was saved (by either app): show it.
+  // Synced data was saved (by either app): show it, merged into what's here (which storage
+  // already has, since changes are saved at once; merging keeps it safe either way).
   useEffect(() => {
-    const reload = () => { const d = load(); setHabits(d.habits); setEntries(d.entries); };
-    window.addEventListener(DATA_CHANGED, reload);
-    return () => window.removeEventListener(DATA_CHANGED, reload);
+    const onSynced = (ev: Event) => {
+      const synced = (ev as CustomEvent<SyncData>).detail;
+      if (!synced || !loaded.current) return;
+      const next = mergeIntoState({ habits: habitsRef.current, entries: entriesRef.current }, synced);
+      changeHabits(next.habits);
+      changeEntries(next.entries);
+    };
+    window.addEventListener(DATA_CHANGED, onSynced);
+    return () => window.removeEventListener(DATA_CHANGED, onSynced);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Desktop app: answer the phone's sync requests.
   useEffect(() => serveDesktopSync(), []);
@@ -52,9 +85,7 @@ export function useCheckins(title = "Ritual") {
       clearInterval(t);
     };
   }, [ready]);
-  useEffect(() => { if (ready) saveHabits(habits); }, [habits, ready]);
-  useEffect(() => { if (ready) saveEntries(entries); }, [entries, ready]);
-  useAndroidPending(ready, setEntries, (id) => {
+  useAndroidPending(ready, changeEntries, (id) => {
     const h = habits.find((x) => x.id === id);
     if (h) setPrompt({ habit: h, key: dateKey(new Date()) });
   });
@@ -83,14 +114,14 @@ export function useCheckins(title = "Ritual") {
   /** Removes an answer: also on the other device when they sync. */
   const removeEntry = (entryId: string) => {
     markDeleted([entryId]);
-    setEntries((e) => e.filter((x) => x.id !== entryId));
+    changeEntries((e) => e.filter((x) => x.id !== entryId));
     syncSoon();
   };
 
   /** Saves an answer, with an Undo that takes it back (a due check-in is then asked again). */
   const logAnswer = (habit: Habit, day: string, value: string) => {
     const id = uid();
-    setEntries((e) => [...e, { id, habitId: habit.id, dueKey: day, answer: value, done: meetsGoal(habit, value), at: Date.now() }]);
+    changeEntries((e) => [...e, { id, habitId: habit.id, dueKey: day, answer: value, done: meetsGoal(habit, value), at: Date.now() }]);
     syncSoon();
     const what = habit.answerType === "number" ? `+${value}` : `“${value}”`;
     offerUndo(`Saved ${what} for “${habit.question}”`, () => removeEntry(id));
@@ -117,50 +148,50 @@ export function useCheckins(title = "Ritual") {
     addUpdate: logAnswer,
     /** Remove a logged update, with an Undo that puts it back. */
     removeUpdate: (entryId: string) => {
-      const old = entries.find((x) => x.id === entryId);
+      const old = entriesRef.current.find((x) => x.id === entryId);
       removeEntry(entryId);
       if (!old) return;
       // Put back under a new id: the removal may already have reached the other device.
       offerUndo("Update removed", () => {
-        setEntries((e) => [...e, { ...old, id: uid() }].sort((a, b) => a.at - b.at));
+        changeEntries((e) => [...e, { ...old, id: uid() }].sort((a, b) => a.at - b.at));
         syncSoon();
       });
     },
     addHabit: (habit: Habit) => {
-      setHabits((x) => [...x, { ...habit, updatedAt: Date.now() }]);
+      changeHabits((x) => [...x, { ...habit, updatedAt: Date.now() }]);
       syncSoon();
     },
     /** Replace a habit (same id) with its edited version; its answers stay. */
     updateHabit: (habit: Habit) => {
-      setHabits((x) => x.map((y) => (y.id === habit.id ? { ...habit, updatedAt: Date.now() } : y)));
+      changeHabits((x) => x.map((y) => (y.id === habit.id ? { ...habit, updatedAt: Date.now() } : y)));
       syncSoon();
     },
     toggleHabit: (id: string) => {
-      setHabits((x) => x.map((y) => (y.id === id ? { ...y, active: !y.active, updatedAt: Date.now() } : y)));
+      changeHabits((x) => x.map((y) => (y.id === id ? { ...y, active: !y.active, updatedAt: Date.now() } : y)));
       syncSoon();
     },
     /** Delete a habit and all its answers, with an Undo that brings them back. */
     deleteHabit: (id: string) => {
-      const index = habits.findIndex((y) => y.id === id);
-      const habit = habits[index];
-      const its = entries.filter((y) => y.habitId === id);
+      const index = habitsRef.current.findIndex((y) => y.id === id);
+      const habit = habitsRef.current[index];
+      const its = entriesRef.current.filter((y) => y.habitId === id);
       const deletedAt = Date.now();
       markDeleted([id], deletedAt);
-      setHabits((x) => x.filter((y) => y.id !== id));
-      setEntries((e) => e.filter((y) => y.habitId !== id));
+      changeHabits((x) => x.filter((y) => y.id !== id));
+      changeEntries((e) => e.filter((y) => y.habitId !== id));
       syncSoon();
       if (!habit) return;
       offerUndo(`Deleted “${habit.question}”`, () => {
         // Changed after its deletion (even within the same millisecond), so it stays when the devices sync.
         unmarkDeleted([id]);
         const updatedAt = Math.max(Date.now(), deletedAt + 1);
-        setHabits((x) => {
+        changeHabits((x) => {
           if (x.some((y) => y.id === id)) return x;
           const back = [...x];
           back.splice(Math.min(index, back.length), 0, { ...habit, updatedAt });
           return back;
         });
-        setEntries((e) => {
+        changeEntries((e) => {
           const have = new Set(e.map((y) => y.id));
           return [...e, ...its.filter((y) => !have.has(y.id))].sort((a, b) => a.at - b.at);
         });
@@ -169,13 +200,14 @@ export function useCheckins(title = "Ritual") {
     },
     /** Add a backup's rituals and answers that aren't here yet; returns how many were added. */
     restore: (backup: { habits: Habit[]; entries: Entry[] }) => {
-      const r = mergeBackup({ habits, entries }, backup);
+      const before = { habits: habitsRef.current, entries: entriesRef.current };
+      const r = mergeBackup(before, backup);
       // Restored on purpose: they count as changed now, so a sync doesn't delete them again.
       const now = Date.now();
-      const added = new Set(r.habits.slice(habits.length).map((h) => h.id));
-      unmarkDeleted([...added, ...r.entries.slice(entries.length).map((e) => e.id)]);
-      setHabits(r.habits.map((h) => (added.has(h.id) ? { ...h, updatedAt: now } : h)));
-      setEntries(r.entries);
+      const added = new Set(r.habits.slice(before.habits.length).map((h) => h.id));
+      unmarkDeleted([...added, ...r.entries.slice(before.entries.length).map((e) => e.id)]);
+      changeHabits(r.habits.map((h) => (added.has(h.id) ? { ...h, updatedAt: now } : h)));
+      changeEntries(r.entries);
       syncSoon();
       return r.added;
     },
