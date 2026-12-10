@@ -70,7 +70,6 @@ export function useCheckins(title = "Ritual") {
     };
     window.addEventListener(DATA_CHANGED, onSynced);
     return () => window.removeEventListener(DATA_CHANGED, onSynced);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Desktop app: answer the phone's sync requests.
   useEffect(() => serveDesktopSync(), []);
