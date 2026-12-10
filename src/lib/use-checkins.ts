@@ -3,6 +3,7 @@ import { type Entry, type Habit, dateKey, dueOccurrence, load, meetsGoal, saveEn
 import { notifyCheckin } from "@/lib/desktop";
 import { useAndroidPending } from "@/lib/android";
 import { checkinTag, isSnoozed, snooze } from "@/lib/snooze";
+import { mergeBackup } from "@/lib/backup";
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -79,6 +80,13 @@ export function useCheckins(title = "Ritual") {
     deleteHabit: (id: string) => {
       setHabits((x) => x.filter((y) => y.id !== id));
       setEntries((e) => e.filter((y) => y.habitId !== id));
+    },
+    /** Add a backup's rituals and answers that aren't here yet; returns how many were added. */
+    restore: (backup: { habits: Habit[]; entries: Entry[] }) => {
+      const r = mergeBackup({ habits, entries }, backup);
+      setHabits(r.habits);
+      setEntries(r.entries);
+      return r.added;
     },
   };
 }

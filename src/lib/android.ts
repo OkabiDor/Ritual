@@ -12,6 +12,7 @@ interface RitualAndroid {
   sync: (data: { habits: string; entries: string; snoozes: string; quotes: Record<string, string> }) => Promise<void>;
   takePending: () => Promise<{ entries: string; snoozes: string; ask?: string }>;
   requestNotifications: () => Promise<{ granted: boolean }>;
+  saveFile?: (file: { name: string; mime: string; text: string }) => Promise<{ saved: boolean }>;
 }
 
 const plugin = (): RitualAndroid | undefined => {
@@ -140,4 +141,18 @@ export function shouldOpenNoteFirst(): boolean {
     return false;
   }
   return true;
+}
+
+/**
+ * Saves a file through Android's "Save to" screen, where the user picks the folder (Downloads,
+ * Google Drive...). Resolves false if they cancel, or if this app version can't save files.
+ */
+export async function saveFileAndroid(name: string, mime: string, text: string): Promise<boolean> {
+  const save = plugin()?.saveFile;
+  if (!save) return false;
+  try {
+    return (await save({ name, mime, text })).saved;
+  } catch {
+    return false;
+  }
 }

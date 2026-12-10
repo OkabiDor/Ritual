@@ -6,6 +6,7 @@ import { WeekBar, useNow } from "@/components/WeekBar";
 import { DailyQuote } from "@/components/DailyQuote";
 import { PromptModal } from "@/components/PromptModal";
 import { DAYS, HabitForm } from "@/components/HabitForm";
+import { DataSection } from "@/components/DataSection";
 import { isDesktop } from "@/lib/desktop";
 import { isAndroid, requestAndroidNotifications, shouldOpenNoteFirst } from "@/lib/android";
 import { useCheckins } from "@/lib/use-checkins";
@@ -98,6 +99,8 @@ function Index() {
           />
         ))}
       </section>
+
+      <DataSection habits={habits} entries={entries} onRestore={c.restore} />
 
       {prompt && <PromptModal habit={prompt} onAnswer={c.answer} onLater={c.later} />}
       {logging && !prompt && (
