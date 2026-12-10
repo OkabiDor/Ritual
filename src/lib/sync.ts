@@ -177,6 +177,7 @@ export function syncNow(settings = loadPhoneSync(), connecting = false): Promise
       let body: { data?: unknown; error?: string } = {};
       try { body = JSON.parse(res.body); } catch { /* not JSON: handled below */ }
       if (res.status === 401) throw new Error("The code doesn't match. Check the code shown on the computer.");
+      if (res.status === 429) throw new Error(body.error || "Too many wrong codes. Wait a few minutes, then try again.");
       if (res.status !== 200 || !isSyncData(body.data)) throw new Error(body.error || `The computer answered with an error (${res.status}).`);
       if (!stillWanted()) return;
       applyRemote(body.data);

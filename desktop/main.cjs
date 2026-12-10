@@ -11,6 +11,7 @@ const fs = require("fs");
 const os = require("os");
 const crypto = require("crypto");
 const dgram = require("dgram");
+const { createSyncGuard } = require("./sync-guard.cjs");
 
 const PACKAGED = app.isPackaged;
 // For testing a separate copy (its own saved data, its own dev server). Not needed otherwise.
@@ -218,7 +219,7 @@ const newCode = () => String(crypto.randomInt(0, 1000000)).padStart(6, "0");
 let syncSettings = { enabled: false, code: newCode() };
 let syncServer = null;
 let syncError = "";
-let wrongCodes = 0;
+const guard = createSyncGuard(); // locks out an address after 5 wrong codes, for 5 minutes
 const syncPending = new Map(); // request id -> { res, timer }
 let syncId = 0;
 
@@ -285,15 +286,22 @@ function handleSync(req, res) {
   });
   req.on("end", () => {
     if (res.headersSent) return;
+    const addr = req.socket.remoteAddress || "?";
+    const locked = guard.blocked(addr);
+    if (locked) {
+      const min = Math.ceil(locked / 60000);
+      return reply(res, 429, { error: `Too many wrong codes from this device. Try again in ${min} min.` });
+    }
     let msg;
     try { msg = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return reply(res, 400, { error: "Bad request." }); }
     if (!msg || !sameCode(msg.code, syncSettings.code)) {
-      // Slow down guessing; after 20 wrong codes, a new code is needed.
-      if (++wrongCodes >= 20) { wrongCodes = 0; syncSettings.code = newCode(); saveSyncSettings(); sendSyncState(); }
+      // Counted per address, right away (parallel guesses count too); the reply is slowed down.
+      // The code itself never changes here, so guessing can't unpair the real phone.
+      guard.failed(addr);
       setTimeout(() => reply(res, 401, { error: "The code doesn't match." }), 1000);
       return;
     }
-    wrongCodes = 0;
+    guard.succeeded(addr);
     if (!live() || !win.webContents.getURL().startsWith(APP_URL)) {
       return reply(res, 503, { error: "Ritual on the computer is still starting. Try again in a moment." });
     }

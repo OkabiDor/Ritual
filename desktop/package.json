@@ -23,6 +23,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "sync-guard.cjs",
       "package.json"
     ],
     "extraResources": [
