@@ -106,7 +106,7 @@ public class RitualWidget extends AppWidgetProvider {
         String id = h.optString("id");
         String today = RitualStore.dateKey(now);
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_row);
-        v.setTextViewText(R.id.row_time, h.optString("time"));
+        v.setTextViewText(R.id.row_time, RitualStore.displayTime(h, now));
         v.setTextViewText(R.id.row_question, h.optString("question"));
         v.setTextViewText(R.id.row_week, week(h, entries, now));
         v.setOnClickPendingIntent(R.id.row_root, CheckinScheduler.openApp(c, id));

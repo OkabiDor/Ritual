@@ -9,7 +9,8 @@ export type Goal =
 export interface Habit {
   id: string;
   question: string;
-  time: string; // "HH:MM" 24h
+  time: string; // "HH:MM" 24h; the first of `times` when there are several
+  times?: string[]; // all check-in times of the day, sorted; missing = just `time`
   days: number[]; // 0=Sun..6=Sat; empty = one-time
   answerType: AnswerType;
   goal?: Goal; // missing on habits created before goals existed
@@ -57,20 +58,55 @@ export interface Entry {
 export const dateKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+/** A ritual's check-in times, sorted ("HH:MM"). */
+export function habitTimes(h: Habit): string[] {
+  const t = h.times?.length ? h.times : [h.time];
+  return [...new Set(t)].sort();
+}
+
+/** `times` as saved on a ritual: sorted and unique, `time` is the first, `times` only if several. */
+export function withTimes<T extends Habit>(h: T, times: string[]): T {
+  const t = [...new Set(times)].sort();
+  const out = { ...h, time: t[0] ?? h.time };
+  if (t.length > 1) out.times = t;
+  else delete out.times;
+  return out;
+}
+
+const at = (day: Date, hhmm: string) => {
+  const [h = 0, m = 0] = hhmm.split(":").map(Number);
+  const d = new Date(day);
+  d.setHours(h, m, 0, 0);
+  return d;
+};
+
+/**
+ * The check-in due now and not yet answered: its date key and time, or null.
+ * With several times a day, only the latest time that has passed is asked (missed earlier ones
+ * aren't asked as well). The day's first time counts as answered by any answer that day; a later
+ * time by an answer given since it.
+ */
+export function dueSlot(habit: Habit, now: Date, entries: Entry[]): { key: string; time: string } | null {
+  if (!habit.active) return null;
+  if (habit.days.length > 0 && !habit.days.includes(now.getDay())) return null;
+  const times = habitTimes(habit);
+  let i = -1;
+  times.forEach((t, j) => { if (at(now, t) <= now) i = j; });
+  if (i < 0) return null;
+  const slot = at(now, times[i]!);
+  // Added after this time had passed: first ask at the next time, not right away.
+  if (slot.getTime() < habit.createdAt) return null;
+  const key = dateKey(now);
+  const mine = entries.filter((e) => e.habitId === habit.id);
+  if (mine.some((e) => e.dueKey === key && (i === 0 || e.at >= slot.getTime()))) return null;
+  // One-time: done once it was answered on an earlier day.
+  if (habit.days.length === 0 && mine.some((e) => e.dueKey !== key)) return null;
+  return { key, time: times[i]! };
+}
+
 /** Returns the date key of an occurrence that is due now and not yet answered, or null. */
 export function dueOccurrence(habit: Habit, now: Date, entries: Entry[]): string | null {
-  if (!habit.active) return null;
-  const [h = 0, m = 0] = habit.time.split(":").map(Number);
-  const scheduled = new Date(now);
-  scheduled.setHours(h, m, 0, 0);
-  if (now < scheduled) return null;
-  if (habit.days.length > 0 && !habit.days.includes(now.getDay())) return null;
-  // Added after today's time had passed: first ask at the next scheduled time, not right away.
-  if (scheduled.getTime() < habit.createdAt) return null;
-  const key = dateKey(now);
-  if (entries.some((e) => e.habitId === habit.id && e.dueKey === key)) return null;
-  if (habit.days.length === 0 && entries.some((e) => e.habitId === habit.id)) return null;
-  return key;
+  return dueSlot(habit, now, entries)?.key ?? null;
 }
 
 export interface DayResult {

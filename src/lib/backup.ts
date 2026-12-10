@@ -29,6 +29,7 @@ function validHabit(h: unknown): h is Habit {
   return isStr(x.id) && isStr(x.question) && isStr(x.time) && /^\d{1,2}:\d{2}$/.test(x.time)
     && Array.isArray(x.days) && x.days.every((d) => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6)
     && (x.answerType === "yesno" || x.answerType === "number" || x.answerType === "text")
+    && (x.times === undefined || (Array.isArray(x.times) && x.times.every((t) => isStr(t) && /^\d{1,2}:\d{2}$/.test(t))))
     && isNum(x.createdAt) && typeof x.active === "boolean";
 }
 

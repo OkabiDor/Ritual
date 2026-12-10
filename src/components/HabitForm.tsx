@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type AnswerType, type Goal, type Habit } from "@/lib/habits";
+import { type AnswerType, type Goal, type Habit, habitTimes, withTimes } from "@/lib/habits";
 import { uid } from "@/lib/use-checkins";
 
 export const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
@@ -81,6 +81,14 @@ export function TimePicker({ value, onChange, className, label = "Time" }: {
   );
 }
 
+/** A sensible next time to add: 4 hours after the latest, or the hour after it near midnight. */
+function nextTime(times: string[]): string {
+  const last = [...times].sort().at(-1) ?? "08:00";
+  const h = Number(last.slice(0, 2));
+  const n = h + 4 <= 23 ? h + 4 : Math.min(h + 1, 23);
+  return `${pad(n)}:${last.slice(3, 5)}`;
+}
+
 /**
  * The form for a ritual. Without `initial` it schedules a new one (and clears itself after);
  * with `initial` it edits that ritual, keeping its id, start date and answers. The answer type
@@ -94,7 +102,7 @@ export function HabitForm({ initial, lockType = false, onSubmit, onCancel }: {
 }) {
   const g = initial?.goal;
   const [question, setQ] = useState(initial?.question ?? "");
-  const [time, setTime] = useState(initial?.time ?? "08:00");
+  const [times, setTimes] = useState<string[]>(initial ? habitTimes(initial) : ["08:00"]);
   const [days, setDays] = useState<number[]>(initial?.days ?? [0, 1, 2, 3, 4, 5, 6]);
   const [answerType, setType] = useState<AnswerType>(initial?.answerType ?? "yesno");
   const [target, setTarget] = useState(g?.kind === "number" ? String(g.target) : "");
@@ -118,14 +126,17 @@ export function HabitForm({ initial, lockType = false, onSubmit, onCancel }: {
         } else if (answerType === "yesno") {
           goal = { kind: "yesno", want };
         }
-        const base: Habit = initial
-          ? { ...initial, question: question.trim(), time, days: [...days].sort(), answerType }
-          : { id: uid(), question: question.trim(), time, days: [...days].sort(), answerType, createdAt: Date.now(), active: true };
+        const fields = { question: question.trim(), time: times[0]!, days: [...days].sort(), answerType };
+        const base: Habit = withTimes(
+          initial ? { ...initial, ...fields } : { id: uid(), ...fields, createdAt: Date.now(), active: true },
+          times,
+        );
         delete base.goal;
         onSubmit(goal ? { ...base, goal } : base);
         if (!editing) {
           setQ("");
           setTarget("");
+          setTimes(["08:00"]);
         }
       }}
     >
@@ -135,8 +146,25 @@ export function HabitForm({ initial, lockType = false, onSubmit, onCancel }: {
       </label>
       <div className="grid gap-5 sm:grid-cols-3">
         <div>
-          <span className={label}>Time</span>
-          <TimePicker value={time} onChange={setTime} className={input} />
+          <span className={label}>{times.length > 1 ? "Times" : "Time"}</span>
+          {times.map((t, i) => (
+            <div key={i} className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <TimePicker value={t} label={`Time ${i + 1}`} onChange={(v) => setTimes((x) => x.map((y, j) => (j === i ? v : y)))} className={input} />
+              </div>
+              {times.length > 1 && (
+                <button
+                  type="button" aria-label={`Remove time ${t}`} title="Remove this time"
+                  onClick={() => setTimes((x) => x.filter((_, j) => j !== i))}
+                  className="mt-1 h-9 w-7 shrink-0 rounded text-muted-foreground hover:bg-muted hover:text-destructive"
+                >×</button>
+              )}
+            </div>
+          ))}
+          <button
+            type="button" onClick={() => setTimes((x) => [...x, nextTime(x)])}
+            className="mt-1 font-mono text-xs uppercase tracking-wider text-primary hover:underline"
+          >+ Add time</button>
         </div>
         <label className="block">
           <span className={label}>Answer</span>

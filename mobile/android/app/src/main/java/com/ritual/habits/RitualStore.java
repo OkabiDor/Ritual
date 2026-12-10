@@ -26,7 +26,7 @@ import java.util.UUID;
  * queued as "pending" until the web app takes them (takePending), so nothing gets lost.
  *
  * The small pieces of logic below mirror src/lib/habits.ts: dateKey, meetsGoal, dayResult,
- * dueOccurrence and the "scheduled" rule from weekProgress.
+ * habitTimes, dueSlot/dueOccurrence and the "scheduled" rule from weekProgress.
  */
 final class RitualStore {
     static final int SNOOZE_MINUTES = 15; // same as SNOOZE_MINUTES in src/lib/snooze.ts
@@ -241,9 +241,30 @@ final class RitualStore {
         return out;
     }
 
-    /** The habit's time ("HH:MM") on the day of `d`. */
+    /** The habit's check-in times ("HH:MM"), sorted: "times" when it has several, else "time". */
+    static List<String> times(JSONObject h) {
+        java.util.TreeSet<String> out = new java.util.TreeSet<>();
+        JSONArray a = h.optJSONArray("times");
+        if (a != null) for (int i = 0; i < a.length(); i++) if (!a.optString(i).isEmpty()) out.add(a.optString(i));
+        if (out.isEmpty()) out.add(h.optString("time", "00:00"));
+        return new ArrayList<>(out);
+    }
+
+    /** The time to show for a habit on the widget: its next check-in today, else its last one. */
+    static String displayTime(JSONObject h, Calendar now) {
+        List<String> t = times(h);
+        for (String x : t) if (!at(now, x).before(now)) return x;
+        return t.get(t.size() - 1);
+    }
+
+    /** The habit's (first) time on the day of `d`. */
     static Calendar scheduledOn(JSONObject h, Calendar d) {
-        String[] t = h.optString("time", "00:00").split(":");
+        return at(d, times(h).get(0));
+    }
+
+    /** Time "HH:MM" on the day of `d`. */
+    static Calendar at(Calendar d, String hhmm) {
+        String[] t = hhmm.split(":");
         Calendar s = (Calendar) d.clone();
         s.set(Calendar.HOUR_OF_DAY, t.length > 0 ? parseInt(t[0]) : 0);
         s.set(Calendar.MINUTE, t.length > 1 ? parseInt(t[1]) : 0);
@@ -333,20 +354,46 @@ final class RitualStore {
     }
 
     /**
-     * Mirrors dueOccurrence: the check-in for the day of `at`, if it's due by then and not
-     * answered. Returns its date key, or null.
+     * Mirrors dueSlot: the check-in due by `now` and not answered, as { date key, time }, or null.
+     * Only the latest time that has passed is due. The day's first time counts as answered by any
+     * answer that day; a later time by an answer given since it.
      */
-    static String dueOccurrence(JSONObject h, Calendar at, List<JSONObject> entries) {
+    static String[] dueSlot(JSONObject h, Calendar now, List<JSONObject> entries) {
         if (!h.optBoolean("active", true)) return null;
-        Calendar s = scheduledOn(h, at);
-        if (at.before(s)) return null;
         List<Integer> days = days(h);
-        if (!days.isEmpty() && !days.contains(weekday(at))) return null;
-        if (s.getTimeInMillis() < h.optLong("createdAt", 0)) return null;
-        String key = dateKey(at);
-        if (hasEntry(h, entries, key)) return null;
-        if (days.isEmpty() && hasEntry(h, entries, null)) return null;
-        return key;
+        if (!days.isEmpty() && !days.contains(weekday(now))) return null;
+        List<String> times = times(h);
+        int i = -1;
+        for (int j = 0; j < times.size(); j++) if (!now.before(at(now, times.get(j)))) i = j;
+        if (i < 0) return null;
+        long slot = at(now, times.get(i)).getTimeInMillis();
+        if (slot < h.optLong("createdAt", 0)) return null;
+        String key = dateKey(now);
+        if (answeredSince(h, entries, key, i == 0 ? Long.MIN_VALUE : slot)) return null;
+        if (days.isEmpty() && hasEntryOtherDay(h, entries, key)) return null;
+        return new String[] { key, times.get(i) };
+    }
+
+    /** Mirrors dueOccurrence: the due check-in's date key, or null. */
+    static String dueOccurrence(JSONObject h, Calendar now, List<JSONObject> entries) {
+        String[] s = dueSlot(h, now, entries);
+        return s == null ? null : s[0];
+    }
+
+    /** Whether the habit has an answer for day `key` given at or after `since` (ms). */
+    static boolean answeredSince(JSONObject h, List<JSONObject> entries, String key, long since) {
+        String id = h.optString("id");
+        for (JSONObject e : entries) {
+            if (id.equals(e.optString("habitId")) && key.equals(e.optString("dueKey")) && e.optLong("at") >= since) return true;
+        }
+        return false;
+    }
+
+    /** Whether the habit has an answer for a day other than `key` (one-time rituals: done). */
+    static boolean hasEntryOtherDay(JSONObject h, List<JSONObject> entries, String key) {
+        String id = h.optString("id");
+        for (JSONObject e : entries) if (id.equals(e.optString("habitId")) && !key.equals(e.optString("dueKey"))) return true;
+        return false;
     }
 
     /** Mirrors weekProgress's rule for whether a habit counts as scheduled on day `d`. */

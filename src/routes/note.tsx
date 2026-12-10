@@ -25,7 +25,7 @@ export const Route = createFileRoute("/note")({
 });
 
 function Note() {
-  const { habits, entries, ready, prompt, answer, later, addUpdate, removeUpdate } = useCheckins();
+  const { habits, entries, ready, prompt, promptTime, answer, later, addUpdate, removeUpdate } = useCheckins();
   const [logging, setLogging] = useState<{ habit: Habit; day: string } | null>(null);
   const now = useNow();
   const mainRef = useRef<HTMLElement>(null);
@@ -48,7 +48,7 @@ function Note() {
         ))}
       </section>
 
-      {prompt && <PromptModal habit={prompt} onAnswer={answer} onLater={later} />}
+      {prompt && <PromptModal habit={prompt} time={promptTime} onAnswer={answer} onLater={later} />}
       {logging && !prompt && (
         <LogDialog
           habit={logging.habit} entries={entries} initialDay={logging.day}

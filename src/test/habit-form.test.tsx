@@ -12,7 +12,7 @@ describe("HabitForm: editing a ritual", () => {
   it("starts filled in with the ritual's current values", () => {
     render(<HabitForm initial={pages} onSubmit={() => {}} />);
     expect(screen.getByDisplayValue("Pages read?")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Time 21:30" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Time 1 21:30" })).toBeInTheDocument();
     expect(screen.getByLabelText("Goal target")).toHaveValue(20);
     expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
     const pressed = screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent);

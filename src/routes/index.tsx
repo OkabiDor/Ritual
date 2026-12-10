@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { type Entry, type Habit, streak, dateKey, dayResult, goalLabel, weekProgress } from "@/lib/habits";
+import { type Entry, type Habit, streak, dateKey, dayResult, goalLabel, habitTimes, weekProgress } from "@/lib/habits";
 import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
 import { DailyQuote } from "@/components/DailyQuote";
@@ -104,7 +104,7 @@ function Index() {
       <SyncSection />
       <DataSection habits={habits} entries={entries} onRestore={c.restore} />
 
-      {prompt && <PromptModal habit={prompt} onAnswer={c.answer} onLater={c.later} />}
+      {prompt && <PromptModal habit={prompt} time={c.promptTime} onAnswer={c.answer} onLater={c.later} />}
       {logging && !prompt && (
         <LogDialog
           habit={logging.habit} entries={entries} initialDay={logging.day}
@@ -134,7 +134,7 @@ function HabitRow({ habit, entries, onEdit, onToggle, onDelete, onAskNow, onUpda
         <div>
           <p className="text-xl">{habit.question}</p>
           <p className="mt-1 font-mono text-xs text-muted-foreground">
-            {habit.time} · {habit.days.length === 0 ? "once" : habit.days.length === 7 ? "every day" : [...habit.days].sort().map((d) => DAYS[d]).join(" ")}
+            {habitTimes(habit).join(", ")} · {habit.days.length === 0 ? "once" : habit.days.length === 7 ? "every day" : [...habit.days].sort().map((d) => DAYS[d]).join(" ")}
             {" · goal "}{goalLabel(habit)}
           </p>
         </div>

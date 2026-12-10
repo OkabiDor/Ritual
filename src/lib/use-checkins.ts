@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   type Entry, type Habit,
-  dateKey, dueOccurrence, load, markDeleted, meetsGoal, saveEntries, saveHabits, unmarkDeleted,
+  dateKey, dueSlot, load, markDeleted, meetsGoal, saveEntries, saveHabits, unmarkDeleted,
 } from "@/lib/habits";
 import { notifyCheckin } from "@/lib/desktop";
 import { isAndroid, useAndroidPending } from "@/lib/android";
@@ -20,7 +20,8 @@ export function useCheckins(title = "Ritual") {
   const [habits, setHabits] = useState<Habit[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [ready, setReady] = useState(false);
-  const [prompt, setPrompt] = useState<{ habit: Habit; key: string } | null>(null);
+  // The check-in being asked: its ritual, day, and time (several a day are possible).
+  const [prompt, setPrompt] = useState<{ habit: Habit; key: string; time?: string } | null>(null);
 
   useEffect(() => {
     const d = load();
@@ -63,10 +64,10 @@ export function useCheckins(title = "Ritual") {
       if (prompt) return;
       const now = new Date();
       for (const h of habits) {
-        const key = dueOccurrence(h, now, entries);
-        if (key && !isSnoozed(h.id, key)) {
-          setPrompt({ habit: h, key });
-          notifyCheckin(checkinTag(h.id, key), h.question);
+        const due = dueSlot(h, now, entries);
+        if (due && !isSnoozed(h.id, due.key)) {
+          setPrompt({ habit: h, key: due.key, time: due.time });
+          notifyCheckin(checkinTag(h.id, due.key, due.time), h.question);
           document.title = "● " + h.question;
           return;
         }
@@ -91,6 +92,8 @@ export function useCheckins(title = "Ritual") {
     entries,
     ready,
     prompt: prompt?.habit ?? null,
+    /** The time of the check-in being asked ("HH:MM"), if it's a scheduled one. */
+    promptTime: prompt?.time,
     answer,
     /** "Remind me later": snooze this check-in, then ask again. */
     later: () => { if (prompt) snooze(prompt.habit.id, prompt.key); setPrompt(null); },
