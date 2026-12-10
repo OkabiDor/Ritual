@@ -2,6 +2,9 @@ import { syncAndroid } from "@/lib/android";
 
 export type AnswerType = "yesno" | "number" | "text";
 
+/** One-letter weekday labels, Sunday first (0=Sun..6=Sat). */
+export const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
+
 export type Goal =
   | { kind: "number"; target: number; direction: "atLeast" | "atMost" }
   | { kind: "yesno"; want: boolean };

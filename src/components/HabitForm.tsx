@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { type AnswerType, type Goal, type Habit, habitTimes, withTimes } from "@/lib/habits";
+import { type AnswerType, type Goal, type Habit, DAYS, habitTimes, withTimes } from "@/lib/habits";
 import { uid } from "@/lib/use-checkins";
 
-export const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 const pad = (n: number) => String(n).padStart(2, "0");

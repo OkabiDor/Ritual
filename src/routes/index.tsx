@@ -1,11 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { type Entry, type Habit, streak, dateKey, dayResult, goalLabel, habitTimes, weekProgress } from "@/lib/habits";
+import { type Entry, type Habit, DAYS, streak, dateKey, dayResult, goalLabel, habitTimes, weekProgress } from "@/lib/habits";
 import { LogDialog } from "@/components/LogDialog";
 import { WeekBar, useNow } from "@/components/WeekBar";
 import { DailyQuote } from "@/components/DailyQuote";
 import { PromptModal } from "@/components/PromptModal";
-import { DAYS, HabitForm } from "@/components/HabitForm";
+import { HabitForm } from "@/components/HabitForm";
 import { DataSection } from "@/components/DataSection";
 import { SyncSection } from "@/components/SyncSection";
 import { isDesktop } from "@/lib/desktop";
