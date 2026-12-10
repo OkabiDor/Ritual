@@ -34,7 +34,10 @@ export function isSnoozed(habitId: string, dueKey: string, now = Date.now()) {
   return (read()[id(habitId, dueKey)] ?? 0) > now;
 }
 
-/** Notification id for this check-in: changes after each snooze, so it notifies again. */
-export function checkinTag(habitId: string, dueKey: string) {
-  return `${id(habitId, dueKey)}|${read()[id(habitId, dueKey)] ?? 0}`;
+/**
+ * Notification id for this check-in (with its time, for rituals asked several times a day):
+ * changes after each snooze, so it notifies again.
+ */
+export function checkinTag(habitId: string, dueKey: string, time = "") {
+  return `${id(habitId, dueKey)}${time ? "@" + time : ""}|${read()[id(habitId, dueKey)] ?? 0}`;
 }

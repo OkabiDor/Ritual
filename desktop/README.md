@@ -6,7 +6,10 @@ the window, so check-in notifications still arrive (like WhatsApp Desktop).
 - **X** hides the window; Ritual keeps running in the tray (the hidden-icons area by the clock).
 - **Tray icon:** click to open. Right-click for *Start with Windows* and *Quit Ritual*.
 - **Notifications** are normal Windows notifications; clicking one brings the window back.
-- Everything stays on this computer. Nothing connects to the internet.
+- **Sync with the Android app** over your Wi-Fi (off until you turn it on, on the page with **+**
+  under *Sync*). It then listens on port 48614 on your local network, protected by a 6-digit
+  code. If Windows asks whether Ritual may use the network, allow it on private networks.
+- Nothing connects to the internet: everything stays on this computer, and on your phone if you sync.
 
 ## Installer (.exe)
 

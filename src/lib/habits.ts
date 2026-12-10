@@ -2,6 +2,9 @@ import { syncAndroid } from "@/lib/android";
 
 export type AnswerType = "yesno" | "number" | "text";
 
+/** One-letter weekday labels, Sunday first (0=Sun..6=Sat). */
+export const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
+
 export type Goal =
   | { kind: "number"; target: number; direction: "atLeast" | "atMost" }
   | { kind: "yesno"; want: boolean };
@@ -9,11 +12,14 @@ export type Goal =
 export interface Habit {
   id: string;
   question: string;
-  time: string; // "HH:MM" 24h
+  time: string; // "HH:MM" 24h; the first of `times` when there are several
+  times?: string[]; // all check-in times of the day, sorted; missing = just `time`
   days: number[]; // 0=Sun..6=Sat; empty = one-time
   answerType: AnswerType;
   goal?: Goal; // missing on habits created before goals existed
   createdAt: number;
+  /** Last change (edit, pause/resume, restore), so the newest version wins when devices sync. */
+  updatedAt?: number;
   active: boolean;
 }
 
@@ -55,20 +61,55 @@ export interface Entry {
 export const dateKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+/** A ritual's check-in times, sorted ("HH:MM"). */
+export function habitTimes(h: Habit): string[] {
+  const t = h.times?.length ? h.times : [h.time];
+  return [...new Set(t)].sort();
+}
+
+/** `times` as saved on a ritual: sorted and unique, `time` is the first, `times` only if several. */
+export function withTimes<T extends Habit>(h: T, times: string[]): T {
+  const t = [...new Set(times)].sort();
+  const out = { ...h, time: t[0] ?? h.time };
+  if (t.length > 1) out.times = t;
+  else delete out.times;
+  return out;
+}
+
+const at = (day: Date, hhmm: string) => {
+  const [h = 0, m = 0] = hhmm.split(":").map(Number);
+  const d = new Date(day);
+  d.setHours(h, m, 0, 0);
+  return d;
+};
+
+/**
+ * The check-in due now and not yet answered: its date key and time, or null.
+ * With several times a day, only the latest time that has passed is asked (missed earlier ones
+ * aren't asked as well). The day's first time counts as answered by any answer that day; a later
+ * time by an answer given since it.
+ */
+export function dueSlot(habit: Habit, now: Date, entries: Entry[]): { key: string; time: string } | null {
+  if (!habit.active) return null;
+  if (habit.days.length > 0 && !habit.days.includes(now.getDay())) return null;
+  const times = habitTimes(habit);
+  let i = -1;
+  times.forEach((t, j) => { if (at(now, t) <= now) i = j; });
+  if (i < 0) return null;
+  const slot = at(now, times[i]!);
+  // Added after this time had passed: first ask at the next time, not right away.
+  if (slot.getTime() < habit.createdAt) return null;
+  const key = dateKey(now);
+  const mine = entries.filter((e) => e.habitId === habit.id);
+  if (mine.some((e) => e.dueKey === key && (i === 0 || e.at >= slot.getTime()))) return null;
+  // One-time: done once it was answered on an earlier day.
+  if (habit.days.length === 0 && mine.some((e) => e.dueKey !== key)) return null;
+  return { key, time: times[i]! };
+}
+
 /** Returns the date key of an occurrence that is due now and not yet answered, or null. */
 export function dueOccurrence(habit: Habit, now: Date, entries: Entry[]): string | null {
-  if (!habit.active) return null;
-  const [h = 0, m = 0] = habit.time.split(":").map(Number);
-  const scheduled = new Date(now);
-  scheduled.setHours(h, m, 0, 0);
-  if (now < scheduled) return null;
-  if (habit.days.length > 0 && !habit.days.includes(now.getDay())) return null;
-  // Added after today's time had passed: first ask at the next scheduled time, not right away.
-  if (scheduled.getTime() < habit.createdAt) return null;
-  const key = dateKey(now);
-  if (entries.some((e) => e.habitId === habit.id && e.dueKey === key)) return null;
-  if (habit.days.length === 0 && entries.some((e) => e.habitId === habit.id)) return null;
-  return key;
+  return dueSlot(habit, now, entries)?.key ?? null;
 }
 
 export interface DayResult {
@@ -146,6 +187,7 @@ export function weekProgress(habit: Habit, entries: Entry[], now: Date) {
 
 const HK = "habits.v1";
 const EK = "entries.v1";
+const DK = "deleted.v1";
 export const load = () => ({
   habits: JSON.parse(localStorage.getItem(HK) || "[]") as Habit[],
   entries: JSON.parse(localStorage.getItem(EK) || "[]") as Entry[],
@@ -153,3 +195,60 @@ export const load = () => ({
 // The Android app copies every change to its widget and notification schedule.
 export const saveHabits = (h: Habit[]) => { localStorage.setItem(HK, JSON.stringify(h)); syncAndroid(); };
 export const saveEntries = (e: Entry[]) => { localStorage.setItem(EK, JSON.stringify(e)); syncAndroid(); };
+
+/** When a ritual was last changed: its updatedAt, or when it was created. */
+export const changedAt = (h: Habit) => h.updatedAt ?? h.createdAt;
+
+/**
+ * Ids of deleted rituals and removed answers, with when, so a deletion reaches the other
+ * device when they sync instead of the item coming back from there.
+ */
+export type Deleted = Record<string, number>;
+
+export function loadDeleted(): Deleted {
+  try {
+    const d = JSON.parse(localStorage.getItem(DK) || "{}");
+    return d && typeof d === "object" && !Array.isArray(d) ? (d as Deleted) : {};
+  } catch {
+    return {};
+  }
+}
+export const saveDeleted = (d: Deleted) => localStorage.setItem(DK, JSON.stringify(d));
+
+/** Records that these ids were deleted now. */
+export function markDeleted(ids: string[], now = Date.now()) {
+  if (ids.length === 0) return;
+  const d = loadDeleted();
+  for (const id of ids) d[id] = now;
+  saveDeleted(d);
+}
+
+/** Forgets that these ids were deleted (they're back, e.g. restored from a backup). */
+export function unmarkDeleted(ids: string[]) {
+  const d = loadDeleted();
+  let changed = false;
+  for (const id of ids) if (id in d) { delete d[id]; changed = true; }
+  if (changed) saveDeleted(d);
+}
+
+const isStr = (x: unknown): x is string => typeof x === "string";
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+
+/** Whether `h` is a ritual the app can show (from a backup or the other device). */
+export function isValidHabit(h: unknown): h is Habit {
+  if (!h || typeof h !== "object") return false;
+  const x = h as { [K in keyof Habit]?: unknown };
+  return isStr(x.id) && isStr(x.question) && isStr(x.time) && /^\d{1,2}:\d{2}$/.test(x.time)
+    && Array.isArray(x.days) && x.days.every((d) => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6)
+    && (x.answerType === "yesno" || x.answerType === "number" || x.answerType === "text")
+    && (x.times === undefined || (Array.isArray(x.times) && x.times.every((t) => isStr(t) && /^\d{1,2}:\d{2}$/.test(t))))
+    && isNum(x.createdAt) && typeof x.active === "boolean";
+}
+
+/** Whether `e` is an answer the app can show. */
+export function isValidEntry(e: unknown): e is Entry {
+  if (!e || typeof e !== "object") return false;
+  const x = e as { [K in keyof Entry]?: unknown };
+  return isStr(x.id) && isStr(x.habitId) && isStr(x.dueKey) && /^\d{4}-\d{2}-\d{2}$/.test(x.dueKey)
+    && isStr(x.answer) && typeof x.done === "boolean" && isNum(x.at);
+}

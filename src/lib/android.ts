@@ -12,6 +12,8 @@ interface RitualAndroid {
   sync: (data: { habits: string; entries: string; snoozes: string; quotes: Record<string, string> }) => Promise<void>;
   takePending: () => Promise<{ entries: string; snoozes: string; ask?: string }>;
   requestNotifications: () => Promise<{ granted: boolean }>;
+  saveFile?: (file: { name: string; mime: string; text: string }) => Promise<{ saved: boolean }>;
+  httpPost?: (req: { url: string; body: string }) => Promise<{ status: number; body: string }>;
 }
 
 const plugin = (): RitualAndroid | undefined => {
@@ -140,4 +142,33 @@ export function shouldOpenNoteFirst(): boolean {
     return false;
   }
   return true;
+}
+
+/**
+ * Saves a file through Android's "Save to" screen, where the user picks the folder (Downloads,
+ * Google Drive...). Resolves false if they cancel, or if this app version can't save files.
+ */
+export async function saveFileAndroid(name: string, mime: string, text: string): Promise<boolean> {
+  const save = plugin()?.saveFile;
+  if (!save) return false;
+  try {
+    return (await save({ name, mime, text })).saved;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * POSTs JSON to the computer on the local network (sync). Done natively: the app's page is
+ * https, so it may not call http addresses itself. Throws with a message to show.
+ */
+export async function androidHttpPost(url: string, body: string): Promise<{ status: number; body: string }> {
+  const post = plugin()?.httpPost;
+  if (!post) throw new Error("Sync needs the Ritual Android app.");
+  try {
+    return await post({ url, body });
+  } catch (e) {
+    const msg = e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : String(e);
+    throw new Error(msg || "Couldn't reach the computer.");
+  }
 }

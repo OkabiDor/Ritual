@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 import { TitleBar } from "@/components/TitleBar";
+import { Toaster } from "@/components/ui/sonner";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -129,6 +130,16 @@ function RootComponent() {
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <TitleBar />
+      {/* "Undo" after deleting a ritual or logging an answer (src/lib/undo.ts). */}
+      <Toaster
+        position="bottom-center"
+        toastOptions={{
+          classNames: {
+            toast: "!rounded !border-border !bg-card !text-foreground !font-serif !shadow-lg",
+            actionButton: "!rounded !bg-primary !px-3 !font-mono !text-xs !uppercase !tracking-wider !text-primary-foreground",
+          },
+        }}
+      />
     </QueryClientProvider>
   );
 }

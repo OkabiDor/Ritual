@@ -8,8 +8,10 @@ The same Ritual app, packaged for Android phones, with:
   its question. Resize the widget to show more rituals.
 - **Check-in notifications** at the times you chose, even when Ritual is closed. Yes/No rituals
   can be answered from the notification. **Remind me in 15 min** snoozes the check-in.
-- Everything stays on the phone. Nothing connects to the internet, and nothing syncs with the
-  desktop app: each device keeps its own rituals.
+- **Sync with the desktop app** over your Wi-Fi: turn it on in the desktop app (page with **+**,
+  under *Sync*), then enter the address and code it shows in the phone's *Sync* section. The phone
+  syncs when it opens, after each change, and every 5 minutes while open.
+- Nothing connects to the internet: everything stays on the phone, and on your computer if you sync.
 
 ## Install on a phone
 
