@@ -176,18 +176,23 @@ export function syncUrl(host: string): string {
   return `http://${h}/sync`;
 }
 
-let running: Promise<void> | null = null;
+// The sync in progress, and what it's for (only an identical call shares it).
+let running: { key: string; done: Promise<void> } | null = null;
 
 /**
  * Android app: sync with the computer now. Saves the result and the status (lastSync or
- * lastError). Calls made while one runs share it. Throws with a message to show on failure.
+ * lastError). A call made while the same sync runs shares it; a different one (new address or
+ * code, Connect) waits for it to finish, then runs. Throws with a message to show on failure.
  * `connecting`: first sync with new settings, which are saved only if it works.
  */
 export function syncNow(settings = loadPhoneSync(), connecting = false): Promise<void> {
   if (!settings) return Promise.reject(new Error("Not connected to a computer."));
   // Disconnected meanwhile, or connected elsewhere: don't bring the old settings back.
   const stillWanted = () => (connecting ? true : loadPhoneSync()?.host === settings.host);
-  running ??= (async () => {
+  const key = `${settings.host.trim()}|${settings.code}|${connecting}`;
+  if (running?.key === key) return running.done;
+  const before = running?.done.catch(() => {}) ?? Promise.resolve();
+  const done = before.then(async () => {
     try {
       const res = await androidHttpPost(syncUrl(settings.host), JSON.stringify({ code: settings.code, data: localData() }));
       let body: { data?: unknown; error?: string } = {};
@@ -204,10 +209,11 @@ export function syncNow(settings = loadPhoneSync(), connecting = false): Promise
       if (!connecting && stillWanted()) savePhoneSync({ ...settings, lastError: msg });
       throw e instanceof Error ? e : new Error(msg);
     } finally {
-      running = null;
+      if (running?.done === done) running = null;
     }
-  })();
-  return running;
+  });
+  running = { key, done };
+  return done;
 }
 
 let soon: ReturnType<typeof setTimeout> | undefined;
