@@ -4,7 +4,7 @@ import {
   dateKey, dueSlot, load, loadDeleted, markDeleted, meetsGoal, saveEntries, saveHabits, unmarkDeleted,
 } from "@/lib/habits";
 import { notifyCheckin } from "@/lib/desktop";
-import { isAndroid, useAndroidPending } from "@/lib/android";
+import { isAndroid, syncAndroid, useAndroidPending } from "@/lib/android";
 import { type SyncData, DATA_CHANGED, loadPhoneSync, mergeIntoState, serveDesktopSync, syncNow, syncSoon } from "@/lib/sync";
 import { checkinTag, isSnoozed, snooze } from "@/lib/snooze";
 import { mergeBackup } from "@/lib/backup";
@@ -54,6 +54,9 @@ export function useCheckins(title = "Ritual") {
     setHabits(d.habits);
     setEntries(d.entries);
     setReady(true);
+    // Android app: refresh its copy (widget, notification alarms, the coming week's quotes) on
+    // every start, not only after changes. No-op elsewhere.
+    syncAndroid();
   }, []);
   // Synced data was saved (by either app): show it, merged into what's here (which storage
   // already has, since changes are saved at once; merging keeps it safe either way).
@@ -89,6 +92,15 @@ export function useCheckins(title = "Ritual") {
     const h = habits.find((x) => x.id === id);
     if (h) setPrompt({ habit: h, key: dateKey(new Date()) });
   });
+
+  // A scheduled check-in answered elsewhere (its notification, the widget, the other device) or
+  // whose ritual is gone: close its pop-up. "Ask now" pop-ups (no time) stay until answered.
+  useEffect(() => {
+    if (!prompt?.time) return;
+    const h = habits.find((x) => x.id === prompt.habit.id);
+    const due = h ? dueSlot(h, new Date(), entries) : null;
+    if (!due || due.key !== prompt.key || due.time !== prompt.time) setPrompt(null);
+  }, [habits, entries, prompt]);
 
   useEffect(() => {
     if (!ready) return;

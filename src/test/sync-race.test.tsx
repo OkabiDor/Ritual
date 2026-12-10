@@ -61,3 +61,35 @@ describe("a sync arriving while a change isn't saved yet", () => {
     expect(r.result.current.entries.map((e) => e.id).sort()).toEqual(["e1", "g1", "w1"]);
   });
 });
+
+describe("on start", () => {
+  it("refreshes the Android app's copy even without changes", async () => {
+    const android = await import("@/lib/android");
+    const spy = vi.spyOn(android, "syncAndroid");
+    await setup();
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});
+
+describe("the check-in pop-up", () => {
+  const yesno = (time: string): Habit => ({ ...H("y"), answerType: "yesno", goal: { kind: "yesno", want: true }, time });
+
+  it("closes when the check-in is answered elsewhere (notification, widget, other device)", async () => {
+    localStorage.setItem("habits.v1", JSON.stringify([yesno("00:00")]));
+    localStorage.setItem("entries.v1", "[]");
+    const r = await setup();
+    await vi.waitFor(() => expect(r.result.current.prompt?.id).toBe("y"));
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    act(() => { applyRemote({ habits: [yesno("00:00")], entries: [{ id: "x", habitId: "y", dueKey: today, answer: "Yes", done: true, at: Date.now() }], deleted: {} }); });
+    await vi.waitFor(() => expect(r.result.current.prompt).toBeNull());
+  });
+
+  it('an "Ask now" pop-up stays open', async () => {
+    const r = await setup();
+    act(() => r.result.current.askNow(H("a")));
+    act(() => { applyRemote({ habits: [H("a")], entries: [], deleted: {} }); });
+    expect(r.result.current.prompt?.id).toBe("a");
+  });
+});
