@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { DATA_CHANGED, applyRemote, isSyncData, localData, mergeSync, syncUrl, type SyncData } from "@/lib/sync";
+import { DATA_CHANGED, applyRemote, cleanSyncData, isSyncData, localData, mergeSync, syncUrl, type SyncData } from "@/lib/sync";
 import type { Entry, Habit } from "@/lib/habits";
 
 const NOW = 1_800_000_000_000;
@@ -110,5 +110,33 @@ describe("applyRemote", () => {
     expect(changed).toHaveBeenCalledOnce();
     expect(ids(localData())).toEqual({ h: ["a", "b"], e: ["e2"] });
     expect(localData()).toEqual(merged);
+  });
+});
+
+describe("cleanSyncData", () => {
+  it("keeps good items and leaves out ones the app can't show", () => {
+    const noTime = { ...habit("t"), time: undefined };
+    const badTimes = { ...habit("u"), times: ["soon"] };
+    const noAt = { ...entry("x", "a", 1), at: undefined };
+    const noAnswer = { ...entry("y", "a", 1), answer: 5 };
+    const d = cleanSyncData({
+      habits: [habit("a"), noTime, badTimes, null, "x"],
+      entries: [entry("e", "a", 1), noAt, noAnswer, 7],
+      deleted: { ok: 5, bad: "yesterday" },
+    })!;
+    expect(d.habits.map((h) => h.id)).toEqual(["a"]);
+    expect(d.entries.map((e) => e.id)).toEqual(["e"]);
+    expect(d.deleted).toEqual({ ok: 5 });
+  });
+
+  it("rejects what isn't sync data at all", () => {
+    expect(cleanSyncData(null)).toBeNull();
+    expect(cleanSyncData({ habits: [], entries: [] })).toBeNull();
+    expect(cleanSyncData({ habits: {}, entries: [], deleted: {} })).toBeNull();
+    expect(cleanSyncData({ habits: [], entries: [], deleted: [] })).toBeNull();
+  });
+
+  it("isSyncData accepts only fully valid data", () => {
+    expect(isSyncData({ habits: [{ ...habit("a"), time: undefined }], entries: [], deleted: {} })).toBe(false);
   });
 });

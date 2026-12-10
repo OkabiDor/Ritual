@@ -230,3 +230,25 @@ export function unmarkDeleted(ids: string[]) {
   for (const id of ids) if (id in d) { delete d[id]; changed = true; }
   if (changed) saveDeleted(d);
 }
+
+const isStr = (x: unknown): x is string => typeof x === "string";
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+
+/** Whether `h` is a ritual the app can show (from a backup or the other device). */
+export function isValidHabit(h: unknown): h is Habit {
+  if (!h || typeof h !== "object") return false;
+  const x = h as { [K in keyof Habit]?: unknown };
+  return isStr(x.id) && isStr(x.question) && isStr(x.time) && /^\d{1,2}:\d{2}$/.test(x.time)
+    && Array.isArray(x.days) && x.days.every((d) => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6)
+    && (x.answerType === "yesno" || x.answerType === "number" || x.answerType === "text")
+    && (x.times === undefined || (Array.isArray(x.times) && x.times.every((t) => isStr(t) && /^\d{1,2}:\d{2}$/.test(t))))
+    && isNum(x.createdAt) && typeof x.active === "boolean";
+}
+
+/** Whether `e` is an answer the app can show. */
+export function isValidEntry(e: unknown): e is Entry {
+  if (!e || typeof e !== "object") return false;
+  const x = e as { [K in keyof Entry]?: unknown };
+  return isStr(x.id) && isStr(x.habitId) && isStr(x.dueKey) && /^\d{4}-\d{2}-\d{2}$/.test(x.dueKey)
+    && isStr(x.answer) && typeof x.done === "boolean" && isNum(x.at);
+}

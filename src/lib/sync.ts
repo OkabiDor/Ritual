@@ -9,7 +9,7 @@
  */
 import {
   type Deleted, type Entry, type Habit,
-  changedAt, load, loadDeleted, saveDeleted, saveEntries, saveHabits,
+  changedAt, isValidEntry, isValidHabit, load, loadDeleted, saveDeleted, saveEntries, saveHabits,
 } from "@/lib/habits";
 import { androidHttpPost, isAndroid } from "@/lib/android";
 
@@ -85,13 +85,28 @@ export function applyRemote(remote: SyncData): SyncData {
   return merged;
 }
 
-/** Checks data that came over the network before it's merged. */
+/**
+ * Data that came over the network, made safe to merge: rituals and answers the app couldn't show
+ * (missing a time, an answer, ...) are left out, as when restoring a backup. Null if it isn't
+ * sync data at all.
+ */
+export function cleanSyncData(x: unknown): SyncData | null {
+  const d = x as { habits?: unknown; entries?: unknown; deleted?: unknown } | null;
+  if (!d || typeof d !== "object" || !Array.isArray(d.habits) || !Array.isArray(d.entries)) return null;
+  if (!d.deleted || typeof d.deleted !== "object" || Array.isArray(d.deleted)) return null;
+  const deleted: Deleted = {};
+  for (const [id, at] of Object.entries(d.deleted as Record<string, unknown>)) {
+    if (typeof at === "number" && Number.isFinite(at)) deleted[id] = at;
+  }
+  return { habits: d.habits.filter(isValidHabit), entries: d.entries.filter(isValidEntry), deleted };
+}
+
+/** Whether `x` is sync data with nothing that needs leaving out. */
 export function isSyncData(x: unknown): x is SyncData {
-  const d = x as SyncData | null;
-  return !!d && typeof d === "object" && Array.isArray(d.habits) && Array.isArray(d.entries)
-    && !!d.deleted && typeof d.deleted === "object" && !Array.isArray(d.deleted)
-    && d.habits.every((h) => h && typeof h.id === "string" && typeof h.question === "string" && Array.isArray(h.days))
-    && d.entries.every((e) => e && typeof e.id === "string" && typeof e.habitId === "string" && typeof e.dueKey === "string");
+  const c = cleanSyncData(x);
+  const d = x as SyncData;
+  return !!c && c.habits.length === d.habits.length && c.entries.length === d.entries.length
+    && Object.keys(c.deleted).length === Object.keys(d.deleted).length;
 }
 
 // ---- Desktop: the computer the phone syncs with ------------------------------------------------
@@ -120,8 +135,9 @@ export function serveDesktopSync(): () => void {
   const s = desktopSync();
   if (!s) return () => {};
   return s.onRequest((data) => {
-    if (!isSyncData(data)) throw new Error("Bad sync data");
-    return applyRemote(data);
+    const clean = cleanSyncData(data);
+    if (!clean) throw new Error("Bad sync data");
+    return applyRemote(clean);
   });
 }
 
@@ -178,9 +194,10 @@ export function syncNow(settings = loadPhoneSync(), connecting = false): Promise
       try { body = JSON.parse(res.body); } catch { /* not JSON: handled below */ }
       if (res.status === 401) throw new Error("The code doesn't match. Check the code shown on the computer.");
       if (res.status === 429) throw new Error(body.error || "Too many wrong codes. Wait a few minutes, then try again.");
-      if (res.status !== 200 || !isSyncData(body.data)) throw new Error(body.error || `The computer answered with an error (${res.status}).`);
+      const data = res.status === 200 ? cleanSyncData(body.data) : null;
+      if (!data) throw new Error(body.error || `The computer answered with an error (${res.status}).`);
       if (!stillWanted()) return;
-      applyRemote(body.data);
+      applyRemote(data);
       savePhoneSync({ host: settings.host.trim(), code: settings.code, lastSync: Date.now() });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

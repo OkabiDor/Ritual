@@ -3,7 +3,7 @@
  * with restoreBackup; and a CSV of all answers for spreadsheets. Restoring adds what's missing
  * and never deletes, so restoring an old backup can't lose newer answers.
  */
-import { type Entry, type Habit, dayResult } from "@/lib/habits";
+import { type Entry, type Habit, dayResult, isValidEntry, isValidHabit } from "@/lib/habits";
 import { isAndroid, saveFileAndroid } from "@/lib/android";
 
 export const BACKUP_VERSION = 1;
@@ -20,26 +20,6 @@ export function makeBackup(habits: Habit[], entries: Entry[], now = Date.now()):
   return { app: "ritual", version: BACKUP_VERSION, exportedAt: now, habits, entries };
 }
 
-const isStr = (x: unknown): x is string => typeof x === "string";
-const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
-
-function validHabit(h: unknown): h is Habit {
-  if (!h || typeof h !== "object") return false;
-  const x = h as { [K in keyof Habit]?: unknown };
-  return isStr(x.id) && isStr(x.question) && isStr(x.time) && /^\d{1,2}:\d{2}$/.test(x.time)
-    && Array.isArray(x.days) && x.days.every((d) => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6)
-    && (x.answerType === "yesno" || x.answerType === "number" || x.answerType === "text")
-    && (x.times === undefined || (Array.isArray(x.times) && x.times.every((t) => isStr(t) && /^\d{1,2}:\d{2}$/.test(t))))
-    && isNum(x.createdAt) && typeof x.active === "boolean";
-}
-
-function validEntry(e: unknown): e is Entry {
-  if (!e || typeof e !== "object") return false;
-  const x = e as { [K in keyof Entry]?: unknown };
-  return isStr(x.id) && isStr(x.habitId) && isStr(x.dueKey) && /^\d{4}-\d{2}-\d{2}$/.test(x.dueKey)
-    && isStr(x.answer) && typeof x.done === "boolean" && isNum(x.at);
-}
-
 /** Reads a backup file's text. Throws an Error with a message to show if it isn't one. */
 export function parseBackup(text: string): { habits: Habit[]; entries: Entry[] } {
   let data: unknown;
@@ -52,13 +32,13 @@ export function parseBackup(text: string): { habits: Habit[]; entries: Entry[] }
   if (!d || typeof d !== "object" || d.app !== "ritual" || !Array.isArray(d.habits) || !Array.isArray(d.entries)) {
     throw new Error("That file isn't a Ritual backup.");
   }
-  if (isNum(d.version) && d.version > BACKUP_VERSION) {
+  if (typeof d.version === "number" && d.version > BACKUP_VERSION) {
     throw new Error("This backup comes from a newer version of Ritual. Update Ritual, then restore it.");
   }
-  const habits = d.habits.filter(validHabit);
+  const habits = d.habits.filter(isValidHabit);
   const ids = new Set(habits.map((h) => h.id));
   // Answers for rituals that aren't in the backup would be invisible, so they're left out.
-  const entries = d.entries.filter((e): e is Entry => validEntry(e) && ids.has(e.habitId));
+  const entries = d.entries.filter((e): e is Entry => isValidEntry(e) && ids.has(e.habitId));
   if (habits.length < d.habits.length || entries.length < d.entries.length) {
     console.warn(`Backup: skipped ${d.habits.length - habits.length} rituals and ${d.entries.length - entries.length} answers that weren't readable.`);
   }
