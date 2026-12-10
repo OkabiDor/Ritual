@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type SetStateAction } from "react";
 import {
   type Entry, type Habit,
-  dateKey, dueSlot, load, markDeleted, meetsGoal, saveEntries, saveHabits, unmarkDeleted,
+  dateKey, dueSlot, load, loadDeleted, markDeleted, meetsGoal, saveEntries, saveHabits, unmarkDeleted,
 } from "@/lib/habits";
 import { notifyCheckin } from "@/lib/desktop";
 import { isAndroid, useAndroidPending } from "@/lib/android";
@@ -202,12 +202,16 @@ export function useCheckins(title = "Ritual") {
     restore: (backup: { habits: Habit[]; entries: Entry[] }) => {
       const before = { habits: habitsRef.current, entries: entriesRef.current };
       const r = mergeBackup(before, backup);
-      // Restored on purpose: they count as changed now, so a sync doesn't delete them again.
+      // Restored on purpose, so a sync mustn't delete them again. Rituals count as changed now
+      // (newer than their deletion). Answers can't be newer than a deletion, so one that was
+      // deleted gets a new id; others keep theirs, so the other device gets no duplicates.
       const now = Date.now();
       const added = new Set(r.habits.slice(before.habits.length).map((h) => h.id));
-      unmarkDeleted([...added, ...r.entries.slice(before.entries.length).map((e) => e.id)]);
+      const deleted = loadDeleted();
+      const newEntries = r.entries.slice(before.entries.length).map((e) => (e.id in deleted ? { ...e, id: uid() } : e));
+      unmarkDeleted([...added]);
       changeHabits(r.habits.map((h) => (added.has(h.id) ? { ...h, updatedAt: now } : h)));
-      changeEntries(r.entries);
+      changeEntries([...before.entries, ...newEntries]);
       syncSoon();
       return r.added;
     },

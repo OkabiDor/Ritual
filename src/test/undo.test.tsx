@@ -99,4 +99,23 @@ describe("Undo", () => {
     act(() => { undo(); undo(); });
     expect(r.result.current.habits.map((h) => h.id)).toEqual(["a", "b", "c"]);
   });
+
+  it("a restored answer that was deleted before survives the next sync", async () => {
+    const r = await setup();
+    act(() => r.result.current.removeUpdate("e1")); // removed...
+    const otherDevice = localData(); // ...and synced: the other device knows e1 was deleted
+    let added = { habits: 0, entries: 0 };
+    act(() => { added = r.result.current.restore({ habits: [H("b", "Run?")], entries: [E("e1", "b", 10)] }); });
+    expect(added.entries).toBe(1);
+    const back = stored().entries.find((e) => e.habitId === "b" && e.at === 10)!;
+    expect(back).toBeDefined();
+    const merged = mergeSync(localData(), otherDevice);
+    expect(merged.entries.some((e) => e.habitId === "b" && e.at === 10)).toBe(true);
+  });
+
+  it("restoring answers that were never deleted keeps their ids (no duplicates on the other device)", async () => {
+    const r = await setup();
+    act(() => { r.result.current.restore({ habits: [H("b", "Run?")], entries: [E("new1", "b", 30)] }); });
+    expect(stored().entries.some((e) => e.id === "new1")).toBe(true);
+  });
 });
